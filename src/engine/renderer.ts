@@ -1,0 +1,200 @@
+import { visibleWorldRect } from './camera'
+import { buildItemPath, drawItem } from './draw'
+import { itemBounds, rectsIntersect } from './geometry'
+import type { Affine } from './transform'
+import type { Camera, Rect, SceneItem } from './types'
+
+const BACKGROUND = '#fbfbfa'
+const GRID_DOT = '#d6d5d0'
+const GRID_STEP = 24 // world units
+const MIN_GRID_SCREEN_STEP = 12 // CSS px; coarsen the grid when zoomed out
+
+interface CachedItem {
+  path: Path2D | null
+  bounds: Rect
+}
+
+const SELECTION_COLOR = '#1971c2'
+export const HANDLE_SIZE = 8 // CSS px
+
+export interface OverlayOptions {
+  /** In-progress pen stroke or shape. */
+  draft?: SceneItem | null
+  /** Items being moved/resized, drawn with an extra world-space transform (originals are hidden). */
+  moving?: { items: readonly SceneItem[]; m: Affine } | null
+  /** Selection outline in screen CSS px; handles at its corners when `handles` is set. */
+  selection?: { rect: Rect; handles: boolean } | null
+  /** Marquee (drag-to-select) rectangle in screen CSS px. */
+  marquee?: Rect | null
+  /** Eraser outline in screen CSS px. */
+  eraser?: { x: number; y: number; r: number } | null
+  /** Copy-area mode: dims everything except `rect` (screen CSS px; null = nothing chosen yet). */
+  capture?: { rect: Rect | null } | null
+}
+
+export interface CommittedOptions {
+  /** Drawn translucent (pending erase). */
+  faded?: ReadonlySet<string>
+  /** Not drawn at all (e.g. text currently being edited in the overlay). */
+  hidden?: ReadonlySet<string>
+}
+
+/**
+ * Two-layer renderer:
+ *  - an offscreen "committed" layer with background, grid and all finished items,
+ *    re-rendered only when the scene or camera changes;
+ *  - the visible canvas, which blits that layer and draws the in-progress item on top.
+ * This keeps per-frame cost while drawing independent of how many items exist.
+ */
+export class Renderer {
+  private ctx: CanvasRenderingContext2D
+  private layer = document.createElement('canvas')
+  private layerCtx: CanvasRenderingContext2D
+  // Items are immutable, so the object itself is a safe cache key; WeakMap self-prunes.
+  private cache = new WeakMap<SceneItem, CachedItem>()
+  private width = 0
+  private height = 0
+  private dpr = 1
+  showGrid = true
+
+  constructor(private canvas: HTMLCanvasElement) {
+    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true })
+    const layerCtx = this.layer.getContext('2d', { alpha: false })
+    if (!ctx || !layerCtx) throw new Error('Canvas 2D not supported')
+    this.ctx = ctx
+    this.layerCtx = layerCtx
+  }
+
+  resize(width: number, height: number, dpr: number): void {
+    this.width = width
+    this.height = height
+    this.dpr = dpr
+    for (const c of [this.canvas, this.layer]) {
+      c.width = Math.max(1, Math.round(width * dpr))
+      c.height = Math.max(1, Math.round(height * dpr))
+    }
+  }
+
+  renderCommitted(items: readonly SceneItem[], cam: Camera, opts: CommittedOptions = {}): void {
+    const ctx = this.layerCtx
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.fillStyle = BACKGROUND
+    ctx.fillRect(0, 0, this.layer.width, this.layer.height)
+
+    if (this.showGrid) this.drawGrid(ctx, cam)
+
+    this.applyCamera(ctx, cam)
+    const view = visibleWorldRect(cam, this.width, this.height)
+    for (const item of items) {
+      if (opts.hidden?.has(item.id)) continue
+      const entry = this.entry(item)
+      if (!rectsIntersect(entry.bounds, view)) continue
+      ctx.globalAlpha = opts.faded?.has(item.id) ? 0.2 : 1
+      drawItem(ctx, item, entry.path)
+    }
+    ctx.globalAlpha = 1
+  }
+
+  composite(cam: Camera, o: OverlayOptions = {}): void {
+    const ctx = this.ctx
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.drawImage(this.layer, 0, 0)
+    if (o.moving) {
+      // Preview via a canvas transform of the cached geometry: cheap at any selection size.
+      // (During resize this also scales line widths; the committed result keeps them.)
+      this.applyCamera(ctx, cam)
+      const { sx, sy, tx, ty } = o.moving.m
+      ctx.transform(sx, 0, 0, sy, tx, ty)
+      for (const item of o.moving.items) drawItem(ctx, item, this.entry(item).path)
+    }
+    if (o.draft) {
+      this.applyCamera(ctx, cam)
+      drawItem(ctx, o.draft, buildItemPath(o.draft, false))
+    }
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
+    if (o.selection) this.drawSelection(ctx, o.selection.rect, o.selection.handles)
+    if (o.marquee) {
+      const r = o.marquee
+      ctx.fillStyle = 'rgba(25, 113, 194, 0.08)'
+      ctx.fillRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY)
+      ctx.strokeStyle = SELECTION_COLOR
+      ctx.lineWidth = 1
+      ctx.strokeRect(r.minX + 0.5, r.minY + 0.5, r.maxX - r.minX, r.maxY - r.minY)
+    }
+    if (o.capture) {
+      const r = o.capture.rect
+      const dim = new Path2D()
+      dim.rect(0, 0, this.width, this.height)
+      if (r) dim.rect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.18)'
+      ctx.fill(dim, 'evenodd')
+      if (r) {
+        ctx.strokeStyle = SELECTION_COLOR
+        ctx.lineWidth = 1.5
+        ctx.setLineDash([6, 4])
+        ctx.strokeRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY)
+        ctx.setLineDash([])
+      }
+    }
+    const cursor = o.eraser
+    if (cursor) {
+      ctx.beginPath()
+      ctx.arc(cursor.x, cursor.y, cursor.r, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)'
+      ctx.fill()
+      ctx.lineWidth = 1
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)'
+      ctx.stroke()
+    }
+  }
+
+  private drawSelection(ctx: CanvasRenderingContext2D, r: Rect, handles: boolean): void {
+    ctx.strokeStyle = SELECTION_COLOR
+    ctx.lineWidth = 1
+    ctx.setLineDash([4, 3])
+    ctx.strokeRect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY)
+    ctx.setLineDash([])
+    if (!handles) return
+    const h = HANDLE_SIZE
+    for (const [x, y] of [
+      [r.minX, r.minY],
+      [r.maxX, r.minY],
+      [r.minX, r.maxY],
+      [r.maxX, r.maxY],
+    ]) {
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(x - h / 2, y - h / 2, h, h)
+      ctx.strokeRect(x - h / 2, y - h / 2, h, h)
+    }
+  }
+
+  private applyCamera(ctx: CanvasRenderingContext2D, cam: Camera): void {
+    const d = this.dpr
+    ctx.setTransform(d * cam.zoom, 0, 0, d * cam.zoom, d * cam.x, d * cam.y)
+  }
+
+  private drawGrid(ctx: CanvasRenderingContext2D, cam: Camera): void {
+    let step = GRID_STEP
+    while (step * cam.zoom < MIN_GRID_SCREEN_STEP) step *= 2
+    const s = step * cam.zoom
+    const startX = ((cam.x % s) + s) % s
+    const startY = ((cam.y % s) + s) % s
+    const r = 1
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
+    ctx.fillStyle = GRID_DOT
+    for (let x = startX; x < this.width; x += s) {
+      for (let y = startY; y < this.height; y += s) {
+        ctx.fillRect(x - r, y - r, r * 2, r * 2)
+      }
+    }
+  }
+
+  private entry(item: SceneItem): CachedItem {
+    let e = this.cache.get(item)
+    if (!e) {
+      e = { path: buildItemPath(item), bounds: itemBounds(item) }
+      this.cache.set(item, e)
+    }
+    return e
+  }
+}

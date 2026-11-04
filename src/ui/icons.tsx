@@ -1,0 +1,137 @@
+import type { ReactNode } from 'react'
+
+function Icon({ children, style }: { children: ReactNode; style?: React.CSSProperties }) {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={style}
+      aria-hidden
+    >
+      {children}
+    </svg>
+  )
+}
+
+export const SelectIcon = () => (
+  <Icon>
+    <path d="M4.04 4.65a.5.5 0 0 1 .61-.61l15.4 5.89a.5.5 0 0 1-.04.95l-6.32 1.62a1.5 1.5 0 0 0-1.08 1.08l-1.62 6.32a.5.5 0 0 1-.95.04z" />
+  </Icon>
+)
+
+export const PenIcon = () => (
+  <Icon>
+    <path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z" />
+    <path d="m15 5 4 4" />
+  </Icon>
+)
+
+export const EraserIcon = () => (
+  <Icon>
+    <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
+    <path d="M22 21H7" />
+    <path d="m5 11 9 9" />
+  </Icon>
+)
+
+export const DownloadIcon = () => (
+  <Icon>
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <path d="m7 10 5 5 5-5" />
+    <path d="M12 15V3" />
+  </Icon>
+)
+
+export const UndoIcon = ({ flip = false }: { flip?: boolean }) => (
+  <Icon style={flip ? { transform: 'scaleX(-1)' } : undefined}>
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </Icon>
+)
+
+export const LineIcon = () => (
+  <Icon>
+    <path d="M5 19 19 5" />
+  </Icon>
+)
+
+export const ArrowIcon = () => (
+  <Icon>
+    <path d="M5 19 19 5" />
+    <path d="M9 5h10v10" />
+  </Icon>
+)
+
+export const RectIcon = () => (
+  <Icon>
+    <rect x="4" y="5" width="16" height="14" rx="1.5" />
+  </Icon>
+)
+
+export const EllipseIcon = () => (
+  <Icon>
+    <ellipse cx="12" cy="12" rx="9" ry="7" />
+  </Icon>
+)
+
+export const TextIcon = () => (
+  <Icon>
+    <path d="M5 7V5h14v2" />
+    <path d="M12 5v14" />
+    <path d="M9 19h6" />
+  </Icon>
+)
+
+export const GridIcon = () => (
+  <Icon>
+    <rect x="3" y="3" width="7" height="7" rx="1" />
+    <rect x="14" y="3" width="7" height="7" rx="1" />
+    <rect x="3" y="14" width="7" height="7" rx="1" />
+    <rect x="14" y="14" width="7" height="7" rx="1" />
+  </Icon>
+)
+
+export const PlusIcon = () => (
+  <Icon>
+    <path d="M12 5v14" />
+    <path d="M5 12h14" />
+  </Icon>
+)
+
+export const TrashIcon = () => (
+  <Icon>
+    <path d="M3 6h18" />
+    <path d="M8 6V4h8v2" />
+    <path d="M19 6l-1 14H6L5 6" />
+  </Icon>
+)
+
+export const EditIcon = () => (
+  <Icon>
+    <path d="M12 20h9" />
+    <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z" />
+  </Icon>
+)
+
+export const CloseIcon = () => (
+  <Icon>
+    <path d="M18 6 6 18" />
+    <path d="m6 6 12 12" />
+  </Icon>
+)
+
+export const CopyAreaIcon = () => (
+  <Icon>
+    <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+    <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+    <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+    <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+    <rect x="8" y="8" width="8" height="8" rx="1" />
+  </Icon>
+)

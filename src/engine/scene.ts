@@ -1,0 +1,145 @@
+import type { SceneItem } from './types'
+
+/**
+ * Undoable commands. Removals remember each item's original index so undo
+ * restores the exact z-order.
+ */
+export type Command =
+  | { kind: 'add'; items: SceneItem[] }
+  | { kind: 'remove'; entries: { item: SceneItem; index: number }[] }
+  | { kind: 'update'; before: SceneItem[]; after: SceneItem[] }
+
+/**
+ * The document model: an ordered list of items (bottom → top) plus undo/redo history.
+ * Items are treated as immutable — updates replace the object — so renderers can cache by identity.
+ */
+export class Scene {
+  private items: SceneItem[] = []
+  private undoStack: Command[] = []
+  private redoStack: Command[] = []
+  onChange: (() => void) | null = null
+
+  getItems(): readonly SceneItem[] {
+    return this.items
+  }
+
+  get canUndo(): boolean {
+    return this.undoStack.length > 0
+  }
+
+  get canRedo(): boolean {
+    return this.redoStack.length > 0
+  }
+
+  addItem(item: SceneItem): void {
+    this.addItems([item])
+  }
+
+  /** Add several items as one undo step (appended on top, in order). */
+  addItems(items: SceneItem[]): void {
+    if (items.length > 0) this.execute({ kind: 'add', items })
+  }
+
+  /** Replace the item with the same id, in place (keeps z-order). */
+  updateItem(after: SceneItem): void {
+    this.updateItems([after])
+  }
+
+  /** Replace several items by id as one undo step. Unknown ids are ignored. */
+  updateItems(afters: SceneItem[]): void {
+    const current = new Map(this.items.map((i) => [i.id, i]))
+    const before: SceneItem[] = []
+    const after: SceneItem[] = []
+    for (const a of afters) {
+      const b = current.get(a.id)
+      if (b && b !== a) {
+        before.push(b)
+        after.push(a)
+      }
+    }
+    if (after.length > 0) this.execute({ kind: 'update', before, after })
+  }
+
+  removeItems(ids: Iterable<string>): void {
+    const idSet = new Set(ids)
+    const entries = this.items.map((item, index) => ({ item, index })).filter((e) => idSet.has(e.item.id))
+    if (entries.length > 0) this.execute({ kind: 'remove', entries })
+  }
+
+  undo(): boolean {
+    const cmd = this.undoStack.pop()
+    if (!cmd) return false
+    this.revert(cmd)
+    this.redoStack.push(cmd)
+    this.changed()
+    return true
+  }
+
+  redo(): boolean {
+    const cmd = this.redoStack.pop()
+    if (!cmd) return false
+    this.apply(cmd)
+    this.undoStack.push(cmd)
+    this.changed()
+    return true
+  }
+
+  /** Replace the whole document (e.g. when opening a sketch). Clears history. */
+  load(items: SceneItem[]): void {
+    this.items = [...items]
+    this.undoStack = []
+    this.redoStack = []
+    this.changed()
+  }
+
+  private execute(cmd: Command): void {
+    this.apply(cmd)
+    this.undoStack.push(cmd)
+    this.redoStack = []
+    this.changed()
+  }
+
+  private apply(cmd: Command): void {
+    switch (cmd.kind) {
+      case 'add':
+        this.items.push(...cmd.items)
+        break
+      case 'remove': {
+        const ids = new Set(cmd.entries.map((e) => e.item.id))
+        this.items = this.items.filter((i) => !ids.has(i.id))
+        break
+      }
+      case 'update':
+        this.replace(cmd.after)
+        break
+    }
+  }
+
+  private revert(cmd: Command): void {
+    switch (cmd.kind) {
+      case 'add': {
+        const ids = new Set(cmd.items.map((i) => i.id))
+        this.items = this.items.filter((i) => !ids.has(i.id))
+        break
+      }
+      case 'remove': {
+        // Reinsert in ascending original index so each lands where it was.
+        const sorted = [...cmd.entries].sort((a, b) => a.index - b.index)
+        for (const { item, index } of sorted) this.items.splice(index, 0, item)
+        break
+      }
+      case 'update':
+        this.replace(cmd.before)
+        break
+    }
+  }
+
+  private replace(items: SceneItem[]): void {
+    const byId = new Map(items.map((i) => [i.id, i]))
+    this.items = this.items.map((i) => byId.get(i.id) ?? i)
+  }
+
+  private changed(): void {
+    this.onChange?.()
+  }
+}

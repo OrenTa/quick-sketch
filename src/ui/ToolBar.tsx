@@ -1,0 +1,101 @@
+import { BRUSH_SIZES, PALETTE, useAppStore } from '../store'
+import { ExportMenu } from './ExportMenu'
+import type { StyleChange } from '../engine/Engine'
+import type { Tool } from '../engine/types'
+import { ArrowIcon, CopyAreaIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectIcon, SelectIcon, TextIcon } from './icons'
+
+const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Element }[] = [
+  { tool: 'select', label: 'Select', key: 'V', icon: SelectIcon },
+  { tool: 'pen', label: 'Pen', key: 'B', icon: PenIcon },
+  { tool: 'line', label: 'Line', key: 'L', icon: LineIcon },
+  { tool: 'arrow', label: 'Arrow', key: 'A', icon: ArrowIcon },
+  { tool: 'rect', label: 'Rectangle', key: 'R', icon: RectIcon },
+  { tool: 'ellipse', label: 'Ellipse', key: 'O', icon: EllipseIcon },
+  { tool: 'text', label: 'Text', key: 'T', icon: TextIcon },
+  { tool: 'eraser', label: 'Eraser', key: 'E', icon: EraserIcon },
+]
+
+/** Tool shortcut keys (lowercase) → tool. */
+export const TOOL_KEYS: Record<string, Tool> = Object.fromEntries(TOOLS.map((t) => [t.key.toLowerCase(), t.tool]))
+
+interface Props {
+  onExport(format: 'png' | 'jpeg', transparent: boolean): void
+  /** Apply a picked color/size to the current selection (if any). */
+  onStyle(change: StyleChange): void
+  onCopy(): void
+  onCopyArea(): void
+  capturing: boolean
+}
+
+export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, capturing }: Props) {
+  const tool = useAppStore((s) => s.tool)
+  const color = useAppStore((s) => s.color)
+  const size = useAppStore((s) => s.size)
+  const { setTool, setColor, setSize } = useAppStore.getState()
+  const isCustom = !PALETTE.some((p) => p.value === color)
+
+  return (
+    <div className="bar bar-top" onPointerDown={keepCanvasFocus}>
+      {TOOLS.map(({ tool: t, label, key, icon: ToolIcon }) => (
+        <button key={t} className={tool === t ? 'active' : ''} title={`${label} (${key})`} onClick={() => setTool(t)}>
+          <ToolIcon />
+        </button>
+      ))}
+
+      <div className="sep" />
+
+      {PALETTE.map((p, i) => (
+        <button
+          key={p.value}
+          className={`swatch ${tool !== 'eraser' && color === p.value ? 'active' : ''}`}
+          title={`${p.name} (${i + 1})`}
+          onClick={() => {
+            setColor(p.value)
+            onStyle({ color: p.value })
+          }}
+        >
+          <span style={{ background: p.value }} />
+        </button>
+      ))}
+      <label className={`swatch custom ${tool !== 'eraser' && isCustom ? 'active' : ''}`} title="Custom color">
+        <span style={isCustom ? { background: color } : undefined} />
+        <input type="color" value={color} onChange={(e) => {
+            setColor(e.target.value)
+            onStyle({ color: e.target.value })
+          }} />
+      </label>
+
+      <div className="sep" />
+
+      {BRUSH_SIZES.map((s) => (
+        <button
+          key={s.value}
+          className={`size ${tool !== 'eraser' && size === s.value ? 'active' : ''}`}
+          title={`${s.label} — line width & text size ([ / ])`}
+          onClick={() => {
+            setSize(s.value)
+            onStyle({ size: s.value })
+          }}
+        >
+          <span style={{ width: s.value + 2, height: s.value + 2 }} />
+        </button>
+      ))}
+
+      <div className="sep" />
+
+      <button
+        className={capturing ? 'active' : ''}
+        title="Copy an area to the clipboard (⇧C)"
+        onClick={onCopyArea}
+      >
+        <CopyAreaIcon />
+      </button>
+      <ExportMenu onExport={onExport} onCopy={onCopy} />
+    </div>
+  )
+}
+
+/** Stop toolbar buttons from taking keyboard focus (so Space still pans), but let inputs work. */
+export function keepCanvasFocus(e: React.PointerEvent) {
+  if (!(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLLabelElement)) e.preventDefault()
+}

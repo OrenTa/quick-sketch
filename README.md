@@ -1,0 +1,44 @@
+# Quick Sketch
+
+A local, browser-based infinite canvas for quick sketches. See [SPEC.md](SPEC.md).
+
+```sh
+npm install
+npm run dev      # opens http://localhost:5173
+npm test         # unit tests (scene/undo, camera math)
+npm run build    # typecheck + production build
+```
+
+## Your sketches
+Every change is autosaved in the browser (IndexedDB) and the last sketch reopens on launch.
+Open the gallery with **⌘O** or the **Sketches** button (bottom-left) to create, open, rename or delete sketches.
+Click the sketch name (bottom-left) to rename it. Saved images use the sketch's name.
+
+Storage is per browser and per address: sketches made in Chrome at `localhost:5173` aren't visible in Safari
+or at a different port (the dev server is pinned to 5173 for this reason).
+
+## Controls
+| Action | Input |
+|---|---|
+| Draw | Click-drag |
+| Pan | Two-finger swipe · Space+drag · middle-drag |
+| Zoom | Pinch · ⌘/Ctrl+scroll · ⌘= / ⌘− · ⌘0 reset |
+| Fit to content | ⇧1 |
+| Undo / Redo | ⌘Z / ⌘⇧Z |
+| Select · Pen · Line · Arrow · Rectangle · Ellipse · Text · Eraser | V · B · L · A · R · O · T · E |
+| Select | Click (⇧ to add/remove) or drag a box around items; ⌘A selects all |
+| Move / resize | Drag the selection; drag a corner handle to resize (⇧ keeps proportions) |
+| Edit selection | Pick a color/size to restyle · ⌘D duplicate · ⌫ delete · arrows nudge (⇧ ×10) · Esc deselect · double-click text to edit |
+| Straight lines / squares / circles | Hold ⇧ while dragging a shape |
+| Text | Click to place, type (Enter = new line); click away or Esc to finish. Click existing text with the Text tool to edit it |
+| Colors | 1–8 (or the custom picker) |
+| Size (line width & text size) | [ / ] |
+| Save as PNG / JPG | ⌘S / ⌘⇧S (or the Save menu) |
+| Copy to clipboard (as PNG) | ⌘C — the selection, or the whole drawing if nothing is selected |
+| Copy an area to clipboard | ⇧C or the toolbar button, then drag over the area (Esc cancels) |
+| Sketch gallery | ⌘O |
+
+## Layout
+- `src/engine/` — framework-free drawing engine (scene + history, camera, renderer, input)
+- `src/storage/` — IndexedDB persistence (`db.ts`) and autosave / open / new / rename / delete (`sketches.ts`)
+- `src/App.tsx`, `src/ui/` — React UI shell (toolbars, save menu); `src/store.ts` — UI state (Zustand)

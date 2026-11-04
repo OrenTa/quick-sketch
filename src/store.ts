@@ -1,0 +1,62 @@
+import { create } from 'zustand'
+import type { EngineState } from './engine/Engine'
+import type { Tool } from './engine/types'
+
+export const BRUSH_SIZES = [
+  { label: 'Small', value: 4 },
+  { label: 'Medium', value: 8 },
+  { label: 'Large', value: 16 },
+] as const
+
+export const PALETTE = [
+  { name: 'Black', value: '#1e1e1e' },
+  { name: 'Red', value: '#e03131' },
+  { name: 'Orange', value: '#f08c00' },
+  { name: 'Green', value: '#2f9e44' },
+  { name: 'Blue', value: '#1971c2' },
+  { name: 'Violet', value: '#7048e8' },
+  { name: 'Pink', value: '#e64980' },
+  { name: 'Gray', value: '#868e96' },
+] as const
+
+interface AppState extends EngineState {
+  tool: Tool
+  color: string
+  size: number
+  /** PNG export option; remembered for the ⌘S shortcut. */
+  exportTransparent: boolean
+  setExportTransparent(v: boolean): void
+  setTool(tool: Tool): void
+  /** Picking a color (or size) while erasing switches back to the pen; other tools are kept. */
+  setColor(color: string): void
+  setSize(size: number): void
+  /** Step through BRUSH_SIZES; `dir` is +1 or -1. */
+  stepSize(dir: 1 | -1): void
+  setEngineState(state: EngineState): void
+}
+
+export const useAppStore = create<AppState>()((set, get) => ({
+  tool: 'pen',
+  color: PALETTE[0].value,
+  size: BRUSH_SIZES[1].value,
+  canUndo: false,
+  canRedo: false,
+  zoom: 1,
+  selectionCount: 0,
+  exportTransparent: false,
+  setExportTransparent: (exportTransparent) => set({ exportTransparent }),
+  setTool: (tool) => set({ tool }),
+  setColor: (color) => set({ color, tool: drawingTool(get().tool) }),
+  setSize: (size) => set({ size, tool: drawingTool(get().tool) }),
+  stepSize: (dir) => {
+    const values = BRUSH_SIZES.map((s) => s.value as number)
+    const idx = values.indexOf(get().size)
+    const next = values[Math.max(0, Math.min(values.length - 1, (idx < 0 ? 1 : idx) + dir))]
+    set({ size: next, tool: drawingTool(get().tool) })
+  },
+  setEngineState: (state) => set(state),
+}))
+
+function drawingTool(tool: Tool): Tool {
+  return tool === 'eraser' ? 'pen' : tool
+}
