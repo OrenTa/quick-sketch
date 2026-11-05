@@ -1,3 +1,4 @@
+import { alignOffsets, type AlignEdge } from './align'
 import { newId } from './id'
 import { fitRect, screenToWorld, visibleWorldRect, worldToScreen, zoomAt } from './camera'
 import { PhysicsWorld, itemColliders, type Ball } from './physics'
@@ -528,6 +529,25 @@ export class Engine {
   arrangeSelection(to: 'front' | 'back'): void {
     if (this.selected.size === 0 || this.busy) return
     this.scene.reorder(this.selected, to)
+  }
+
+  /**
+   * Line up the selected items on one edge (left/right/top/bottom of the whole selection),
+   * as one undo step. Arrows attached to boxes aren't moved themselves — they re-route
+   * to follow their boxes; free-standing arrows are aligned like any other item.
+   */
+  alignSelection(edge: AlignEdge): void {
+    if (this.busy) return
+    const movable = this.selectedItems().filter(
+      (i) => !(i.type === 'connector' && ('nodeId' in i.from || 'nodeId' in i.to)),
+    )
+    if (movable.length < 2) return
+    const offsets = alignOffsets(movable.map(itemBounds), edge)
+    const changed = movable.flatMap((item, k) => {
+      const [dx, dy] = offsets[k]
+      return Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9 ? [] : [transformItem(item, translation(dx, dy))]
+    })
+    if (changed.length) this.scene.updateItems(this.withConnectors(changed))
   }
 
   deleteSelection(): void {
@@ -1559,6 +1579,13 @@ export class Engine {
       if (mod && e.shiftKey && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
         e.preventDefault()
         this.arrangeSelection(e.code === 'BracketRight' ? 'front' : 'back')
+        return
+      }
+      // ⌥A / ⌥D / ⌥W / ⌥S — align left / right / top / bottom (by key position: ⌥ changes the character on a Mac).
+      const alignKeys: Record<string, AlignEdge> = { KeyA: 'left', KeyD: 'right', KeyW: 'top', KeyS: 'bottom' }
+      if (e.altKey && !mod && !e.shiftKey && alignKeys[e.code]) {
+        e.preventDefault()
+        this.alignSelection(alignKeys[e.code])
         return
       }
       const arrows: Record<string, [number, number]> = {

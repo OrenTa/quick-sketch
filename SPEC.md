@@ -49,6 +49,7 @@ While a curve draws itself, a synthesized pencil-on-paper sound plays (filtered 
 ⌘V paste and drag-and-drop of image files. Images are box items referencing pixel data stored once per unique image
 (content hash) in a separate IndexedDB store (DB v2); unused images are cleaned up at startup. Images over 4096 px
 are scaled down. Proportional resize, whole-item erase, included in autosave/thumbnails/export/clipboard.
+Align the selection's left / right / top / bottom edges (⌥A / ⌥D / ⌥W / ⌥S and selection-bar buttons; one undo step; attached arrows re-route).
 Bring to front / send to back for any selection (⌘⇧] / ⌘⇧[ and a selection action bar).
 
 ### Flowcharts *(added)*

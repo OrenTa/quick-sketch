@@ -1,8 +1,28 @@
+import type { JSX } from 'react'
+import type { AlignEdge } from '../engine/align'
 import type { Engine } from '../engine/Engine'
 import { useAppStore } from '../store'
 import { NODE_SHAPES } from './FlowMenu'
-import { BackIcon, DuplicateIcon, ElbowIcon, FrontIcon, StraightIcon, TrashIcon } from './icons'
+import {
+  AlignBottomIcon,
+  AlignLeftIcon,
+  AlignRightIcon,
+  AlignTopIcon,
+  BackIcon,
+  DuplicateIcon,
+  ElbowIcon,
+  FrontIcon,
+  StraightIcon,
+  TrashIcon,
+} from './icons'
 import { keepCanvasFocus } from './ToolBar'
+
+const ALIGN: { edge: AlignEdge; label: string; keys: string; icon: () => JSX.Element }[] = [
+  { edge: 'left', label: 'Align left', keys: '⌥A', icon: AlignLeftIcon },
+  { edge: 'right', label: 'Align right', keys: '⌥D', icon: AlignRightIcon },
+  { edge: 'top', label: 'Align top', keys: '⌥W', icon: AlignTopIcon },
+  { edge: 'bottom', label: 'Align bottom', keys: '⌥S', icon: AlignBottomIcon },
+]
 
 /** Actions for the current selection (top-right), plus box-shape / arrow-style buttons for flowcharts. */
 export function SelectionBar({ engine, count }: { engine: Engine; count: number }) {
@@ -30,6 +50,16 @@ export function SelectionBar({ engine, count }: { engine: Engine; count: number 
           <button title="Straight arrows" onClick={() => engine.setConnectorRouting('straight')}>
             <StraightIcon />
           </button>
+          <div className="sep" />
+        </>
+      )}
+      {count >= 2 && (
+        <>
+          {ALIGN.map(({ edge, label, keys, icon: AlignIcon }) => (
+            <button key={edge} title={`${label} (${keys})`} onClick={() => engine.alignSelection(edge)}>
+              <AlignIcon />
+            </button>
+          ))}
           <div className="sep" />
         </>
       )}

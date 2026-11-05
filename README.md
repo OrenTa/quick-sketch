@@ -37,6 +37,7 @@ or at a different port (the dev server is pinned to 5173 for this reason).
 | Copy to clipboard (as PNG) | ⌘C — the selection, or the whole drawing if nothing is selected |
 | Copy an area to clipboard | ⇧C or the toolbar button, then drag over the area (Esc cancels) |
 | Paste / drop images | ⌘V pastes a copied image or screenshot; drag image files onto the canvas. Images move, resize (proportionally), erase whole, and are included in saves and copies |
+| Align | Select 2+ items, then ⌥A left / ⌥D right / ⌥W top / ⌥S bottom (or the align buttons in the selection bar). Arrows stay attached to their boxes |
 | Stacking order | Select items, then ⌘⇧] bring to front / ⌘⇧[ send to back (or the selection bar, top-right) |
 | Flowcharts | **F** (or the box-and-arrow button) picks Step / Decision / Start-End; click to place a box and type. Hover a box for 4 blue dots: drag a dot onto another box to connect, drag to empty space for a new connected box (the drag stays on a straight horizontal/vertical line; hold ⌥ to drag freely), or just click a dot to add the next step. Arrows stay attached when boxes move. Double-click (or Enter) edits box text or an arrow label; select an arrow and drag its end to re-attach it. Selection bar switches box shape and right-angle / straight arrows |
 | Bouncy balls | **G**: click to drop a ball, drag and let go to throw. Balls fall with gravity, bounce off everything you drew (with a bounce sound), roll down slopes, and disappear below the bottom of the screen. Esc clears them. They're a toy layer: not saved or exported |

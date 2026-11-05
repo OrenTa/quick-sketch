@@ -11,7 +11,8 @@ _Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working
   (⇧ constrains), multi-line text, whole-stroke eraser, 8 colors + custom, S/M/L sizes.
 - **Canvas:** infinite, two-finger pan, pinch / ⌘-scroll zoom (10–800%), fit to content (⇧1), dot grid.
 - **Select tool (V):** click / ⇧-click / box-select, move, corner-resize, restyle selection,
-  duplicate (⌘D), delete, arrow-key nudge, double-click text to edit. ⌘A selects all.
+  duplicate (⌘D), delete, arrow-key nudge, align left/right/top/bottom (⌥A/⌥D/⌥W/⌥S or
+  selection-bar buttons, shown for 2+ items; attached arrows re-route, free arrows move), double-click text to edit. ⌘A selects all.
 - **Undo/redo:** unlimited per session, one step per gesture.
 - **Persistence:** autosave to IndexedDB (~0.4 s after a change), last sketch + view restored on launch,
   gallery (⌘O) with thumbnails, new/open/rename/delete; empty "Untitled N" sketches auto-removed.
@@ -34,7 +35,7 @@ _Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (110: scene/undo, camera, geometry, transforms, curves, images, flow, physics, storage)
+npm test               # vitest unit tests (115: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, storage)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}
@@ -60,6 +61,7 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
     (move/scale), `camera.ts`, `curves.ts` (curve families, presets, normalization, memo cache),
     `export.ts` (PNG/JPG/region rendering), `clipboard.ts`, `keys.ts`, `id.ts`,
     `images.ts` (decoded-image registry: sync `get` for drawing, async `load`, downscale + content hash),
+    `align.ts` (pure align offsets),
     `flow.ts` (pure flowchart logic: side points, elbow routing, re-routing, attach-side choice, word wrap),
     `physics.ts` (ball toy: items → capsule colliders, spatial grid, sub-stepped gravity/bounce/roll).
 - `src/storage/` — `db.ts` (IndexedDB via `idb`: `sketches` + lightweight `summaries` stores),
@@ -110,6 +112,12 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
 ## Working with this user
 - Prefers simple explanations and **one clear question at a time** (long multi-option messages lost them).
 - When they say "think first" / "don't start development", propose a design and wait for "go".
+
+## Build history (first build session, 2026-11-04 → 2026-11-05)
+Spec → M1–M4 core app (pen, pan/zoom, undo, eraser, colors, autosave + gallery, PNG/JPG export, toolbar,
+shapes/text, select/move, clipboard copy) → newId fix → math curves → pencil sound → CLAUDE.md →
+images + stacking order → flowcharts → straight-arrow lock → bouncy balls → align. Desktop shell lives
+only on `desktop-app` (Tauri commit + one merge from `main` per feature).
 
 ## Ideas backlog (not built)
 Universal (Intel + Apple Silicon) desktop build; global-hotkey popup window + menu-bar icon;

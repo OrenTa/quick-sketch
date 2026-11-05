@@ -229,3 +229,36 @@ export const BallIcon = () => (
     <path d="M4 4l3 3M3 9h3M9 3v3" />
   </Icon>
 )
+
+/* Align: a guide line on one edge with two bars of different lengths touching it. */
+export const AlignLeftIcon = () => (
+  <Icon>
+    <path d="M4 3v18" />
+    <rect x="8" y="6" width="12" height="4" rx="1" />
+    <rect x="8" y="14" width="7" height="4" rx="1" />
+  </Icon>
+)
+
+export const AlignRightIcon = () => (
+  <Icon>
+    <path d="M20 3v18" />
+    <rect x="4" y="6" width="12" height="4" rx="1" />
+    <rect x="9" y="14" width="7" height="4" rx="1" />
+  </Icon>
+)
+
+export const AlignTopIcon = () => (
+  <Icon>
+    <path d="M3 4h18" />
+    <rect x="6" y="8" width="4" height="12" rx="1" />
+    <rect x="14" y="8" width="4" height="7" rx="1" />
+  </Icon>
+)
+
+export const AlignBottomIcon = () => (
+  <Icon>
+    <path d="M3 20h18" />
+    <rect x="6" y="4" width="4" height="12" rx="1" />
+    <rect x="14" y="9" width="4" height="7" rx="1" />
+  </Icon>
+)
