@@ -1,5 +1,6 @@
 import { curveGeometry, curveLineWidth } from './curves'
-import type { CurveItem, Rect, SceneItem, ShapeItem } from './types'
+import { flowLineWidth, polylineMidpoint } from './flow'
+import type { ConnectorItem, CurveItem, Rect, SceneItem, ShapeItem } from './types'
 
 type Vec = [number, number]
 type Segment = [ax: number, ay: number, bx: number, by: number]
@@ -63,6 +64,11 @@ export function itemBounds(item: SceneItem): Rect {
   if (item.type === 'text' || item.type === 'image') {
     return { minX: item.x, minY: item.y, maxX: item.x + item.width, maxY: item.y + item.height }
   }
+  if (item.type === 'node') {
+    const pad = flowLineWidth(item.size)
+    return { minX: item.x - pad, minY: item.y - pad, maxX: item.x + item.width + pad, maxY: item.y + item.height + pad }
+  }
+  if (item.type === 'connector') return connectorBounds(item)
   if (item.type === 'curve') {
     const b = curveGeometry(item.family, item.params).bounds
     const pad = curveLineWidth(item)
@@ -130,7 +136,8 @@ function distToSegmentSq(px: number, py: number, ax: number, ay: number, bx: num
  * visible line (shapes are outlines, so their interior doesn't count), or a text/image box.
  */
 export function itemHitTest(item: SceneItem, x: number, y: number, r: number): boolean {
-  if (item.type === 'text' || item.type === 'image') {
+  if (item.type === 'connector') return connectorHitTest(item, x, y, r)
+  if (item.type === 'text' || item.type === 'image' || item.type === 'node') {
     return x >= item.x - r && x <= item.x + item.width + r && y >= item.y - r && y <= item.y + item.height + r
   }
   if (item.type === 'curve') return curveHitTest(item, x, y, r)
@@ -145,6 +152,47 @@ export function itemHitTest(item: SceneItem, x: number, y: number, r: number): b
     if (distToSegmentSq(x, y, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]) <= reachSq) return true
   }
   return false
+}
+
+/** Half-extent of an arrowhead, for bounds. */
+export function arrowHeadSize(lineWidth: number): number {
+  return 8 + lineWidth * 2
+}
+
+export function connectorLabelRect(conn: ConnectorItem): Rect | null {
+  if (!conn.label) return null
+  const [mx, my] = polylineMidpoint(conn.points)
+  const w = conn.labelWidth / 2 + 6
+  const h = conn.labelHeight / 2 + 3
+  return { minX: mx - w, minY: my - h, maxX: mx + w, maxY: my + h }
+}
+
+function connectorBounds(conn: ConnectorItem): Rect {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const [x, y] of conn.points) {
+    minX = Math.min(minX, x)
+    minY = Math.min(minY, y)
+    maxX = Math.max(maxX, x)
+    maxY = Math.max(maxY, y)
+  }
+  const pad = arrowHeadSize(flowLineWidth(conn.size))
+  const r = { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad }
+  const label = connectorLabelRect(conn)
+  return label ? unionRects([r, label])! : r
+}
+
+function connectorHitTest(conn: ConnectorItem, x: number, y: number, r: number): boolean {
+  const reach = flowLineWidth(conn.size) / 2 + r
+  const reachSq = reach * reach
+  const pts = conn.points
+  for (let i = 1; i < pts.length; i++) {
+    if (distToSegmentSq(x, y, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]) <= reachSq) return true
+  }
+  const label = connectorLabelRect(conn)
+  return label !== null && x >= label.minX - r && x <= label.maxX + r && y >= label.minY - r && y <= label.maxY + r
 }
 
 function curveHitTest(item: CurveItem, x: number, y: number, r: number): boolean {

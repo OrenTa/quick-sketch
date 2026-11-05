@@ -48,6 +48,17 @@ export function transformItem<T extends SceneItem>(item: T, m: Affine): T {
         rx: item.rx * Math.abs(m.sx),
         ry: item.ry * Math.abs(m.sy),
       }
+    case 'connector': {
+      const mapEnd = (end: typeof item.from) =>
+        'nodeId' in end ? end : { x: end.x * m.sx + m.tx, y: end.y * m.sy + m.ty }
+      return {
+        ...item,
+        from: mapEnd(item.from),
+        to: mapEnd(item.to),
+        points: item.points.map(([x, y]): [number, number] => [x * m.sx + m.tx, y * m.sy + m.ty]),
+      }
+    }
+    case 'node':
     case 'image': {
       const [x1, y1] = applyAffine(m, item.x, item.y)
       const [x2, y2] = applyAffine(m, item.x + item.width, item.y + item.height)

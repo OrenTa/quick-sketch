@@ -1,6 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { LINE_HEIGHT, cssFont, measureText } from '../engine/draw'
+import { wrapText } from '../engine/flow'
 import type { TextEditState } from '../engine/Engine'
+
+/** Lines the canvas will show for wrapped box text (same wrapping as drawing). */
+let measureCtx: CanvasRenderingContext2D | null = null
+function wrappedLineCount(text: string, width: number, fontSize: number): number {
+  measureCtx ??= document.createElement('canvas').getContext('2d')!
+  measureCtx.font = cssFont(fontSize)
+  return wrapText(text, width, (s) => measureCtx!.measureText(s).width).length
+}
 
 interface Props {
   edit: TextEditState
@@ -31,6 +40,11 @@ export function TextEditor({ edit, onCommit }: Props) {
   // Size the box from the same measurement the canvas uses, plus room for the caret.
   const m = measureText(value || ' ', edit.fontSize)
   const z = edit.zoom
+  const centered = edit.align === 'center'
+  // Box text wraps at the box's text width; the textarea wraps the same way (same font, same width).
+  const lineCount = edit.wrapWidth ? wrappedLineCount(value, edit.wrapWidth, edit.fontSize) : null
+  const width = (edit.wrapWidth ?? m.width + edit.fontSize) * z
+  const height = (lineCount !== null ? Math.max(1, lineCount) * edit.fontSize * LINE_HEIGHT : m.height) * z
 
   return (
     <textarea
@@ -38,7 +52,7 @@ export function TextEditor({ edit, onCommit }: Props) {
       className="text-editor"
       value={value}
       spellCheck={false}
-      wrap="off"
+      wrap={edit.wrapWidth ? 'soft' : 'off'}
       onChange={(e) => setValue(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
@@ -48,13 +62,16 @@ export function TextEditor({ edit, onCommit }: Props) {
         }
       }}
       style={{
-        left: edit.screenX,
-        top: edit.screenY,
-        width: (m.width + edit.fontSize) * z,
-        height: m.height * z,
+        left: centered ? edit.screenX - width / 2 : edit.screenX,
+        top: centered ? edit.screenY - height / 2 : edit.screenY,
+        width,
+        height,
         font: cssFont(edit.fontSize * z),
         lineHeight: LINE_HEIGHT,
         color: edit.color,
+        textAlign: centered ? 'center' : 'left',
+        whiteSpace: edit.wrapWidth ? 'pre-wrap' : 'pre',
+        background: centered && !edit.wrapWidth ? '#ffffff' : 'transparent',
       }}
     />
   )

@@ -73,9 +73,45 @@ export interface ImageItem extends ItemBase {
   height: number
 }
 
-export type SceneItem = StrokeItem | ShapeItem | TextItem | CurveItem | ImageItem
+export type NodeShape = 'process' | 'decision' | 'terminal'
+export type Side = 'top' | 'right' | 'bottom' | 'left'
 
-export type Tool = 'select' | 'pen' | ShapeKind | 'text' | 'eraser'
+/** A flowchart box with centered, wrapped text. */
+export interface NodeItem extends ItemBase {
+  type: 'node'
+  shape: NodeShape
+  x: number
+  y: number
+  width: number
+  height: number
+  text: string
+  /** Brush size: border width and text size derive from it. */
+  size: number
+}
+
+/** A connector end: attached to a box side, or a free point. */
+export type ConnectorEnd = { nodeId: string; side: Side } | { x: number; y: number }
+
+/**
+ * A flowchart arrow. Ends reference boxes; `points` is the cached route, recomputed by the
+ * engine whenever an attached box changes (in the same undo step).
+ */
+export interface ConnectorItem extends ItemBase {
+  type: 'connector'
+  from: ConnectorEnd
+  to: ConnectorEnd
+  routing: 'elbow' | 'straight'
+  points: [number, number][]
+  label: string
+  /** Measured label size in world units (0 when there is no label). */
+  labelWidth: number
+  labelHeight: number
+  size: number
+}
+
+export type SceneItem = StrokeItem | ShapeItem | TextItem | CurveItem | ImageItem | NodeItem | ConnectorItem
+
+export type Tool = 'select' | 'pen' | ShapeKind | 'text' | 'node' | 'eraser'
 
 export const SHAPE_KINDS: readonly ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse']
 

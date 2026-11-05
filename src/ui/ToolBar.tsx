@@ -2,6 +2,7 @@ import { BRUSH_SIZES, PALETTE, useAppStore } from '../store'
 import type { CurveParams } from '../engine/curves'
 import type { CurveFamily } from '../engine/types'
 import { CurvesMenu } from './CurvesMenu'
+import { FlowMenu } from './FlowMenu'
 import { ExportMenu } from './ExportMenu'
 import type { StyleChange } from '../engine/Engine'
 import type { Tool } from '../engine/types'
@@ -19,7 +20,10 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Ele
 ]
 
 /** Tool shortcut keys (lowercase) → tool. */
-export const TOOL_KEYS: Record<string, Tool> = Object.fromEntries(TOOLS.map((t) => [t.key.toLowerCase(), t.tool]))
+export const TOOL_KEYS: Record<string, Tool> = {
+  ...Object.fromEntries(TOOLS.map((t) => [t.key.toLowerCase(), t.tool])),
+  f: 'node',
+}
 
 interface Props {
   onExport(format: 'png' | 'jpeg', transparent: boolean): void
@@ -45,6 +49,7 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, capturing, onAd
           <ToolIcon />
         </button>
       ))}
+      <FlowMenu />
       <CurvesMenu onAdd={onAddCurve} />
 
       <div className="sep" />

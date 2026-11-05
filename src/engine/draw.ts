@@ -1,8 +1,9 @@
 import { curveGeometry, curveLineWidth, rainbowColor, type Pt } from './curves'
-import { arrowHead } from './geometry'
+import { flowLineWidth, nodeFontSize, nodeHeightForLines, nodeTextWidth, polylineMidpoint, wrapText } from './flow'
+import { arrowHead, arrowHeadSize } from './geometry'
 import { imageRegistry } from './images'
 import { buildStrokePath } from './strokePath'
-import type { CurveItem, SceneItem, ShapeItem } from './types'
+import type { ConnectorItem, CurveItem, NodeItem, SceneItem, ShapeItem } from './types'
 
 /** Cached drawable geometry: a single path, or colored chunks for rainbow curves. */
 export type Geometry = Path2D | { chunks: { path: Path2D; color: string }[] } | null
@@ -23,6 +24,47 @@ export function cssFont(fontSize: number): string {
 }
 
 let measureCtx: CanvasRenderingContext2D | null = null
+
+function measurer(fontSize: number): (s: string) => number {
+  measureCtx ??= document.createElement('canvas').getContext('2d')!
+  const ctx = measureCtx
+  return (s) => {
+    ctx.font = cssFont(fontSize)
+    return ctx.measureText(s).width
+  }
+}
+
+/** Lines of a box's text after wrapping to its width (cached per item object). */
+const nodeLinesCache = new WeakMap<NodeItem, string[]>()
+export function nodeLines(node: NodeItem): string[] {
+  let lines = nodeLinesCache.get(node)
+  if (!lines) {
+    lines = node.text ? wrapText(node.text, nodeTextWidth(node), measurer(nodeFontSize(node.size))) : []
+    nodeLinesCache.set(node, lines)
+  }
+  return lines
+}
+
+/**
+ * Grow a box's height (never shrink) so its wrapped text fits. It grows evenly up and down,
+ * keeping its center, so its side connection points (and straight arrows) stay put.
+ */
+export function fitNodeHeight(node: NodeItem): NodeItem {
+  const lines = wrapText(node.text, nodeTextWidth(node), measurer(nodeFontSize(node.size)))
+  const needed = nodeHeightForLines(node.shape, Math.max(1, lines.length), nodeFontSize(node.size), LINE_HEIGHT)
+  return needed > node.height ? { ...node, height: needed, y: node.y - (needed - node.height) / 2 } : node
+}
+
+export function labelFontSize(size: number): number {
+  return Math.round(nodeFontSize(size) * 0.85)
+}
+
+/** Measure a connector label in world units. */
+export function measureLabel(text: string, size: number): { labelWidth: number; labelHeight: number } {
+  if (!text) return { labelWidth: 0, labelHeight: 0 }
+  const m = measureText(text, labelFontSize(size))
+  return { labelWidth: m.width, labelHeight: m.height }
+}
 
 /** Measure multi-line text in world units, matching how drawItem renders it. */
 export function measureText(text: string, fontSize: number): { width: number; height: number } {
@@ -159,15 +201,120 @@ export function buildItemGeometry(item: SceneItem, complete = true): Geometry {
       return buildShapePath(item)
     case 'curve':
       return buildCurveGeometry(item)
+    case 'node':
+      return buildNodePath(item)
     case 'text':
     case 'image':
+    case 'connector':
       return null
   }
 }
 
-/** Draw one item in world coordinates (the caller sets the camera transform). */
-export function drawItem(ctx: CanvasRenderingContext2D, item: SceneItem, geom: Geometry): void {
+function buildNodePath(node: NodeItem): Path2D {
+  const p = new Path2D()
+  const { x, y, width: w, height: h } = node
+  if (node.shape === 'decision') {
+    p.moveTo(x + w / 2, y)
+    p.lineTo(x + w, y + h / 2)
+    p.lineTo(x + w / 2, y + h)
+    p.lineTo(x, y + h / 2)
+    p.closePath()
+  } else {
+    p.roundRect(x, y, w, h, node.shape === 'terminal' ? h / 2 : 6)
+  }
+  return p
+}
+
+function drawNode(ctx: CanvasRenderingContext2D, node: NodeItem, path: Path2D | null, hideText: boolean): void {
+  if (path) {
+    ctx.fillStyle = '#ffffff'
+    ctx.fill(path)
+    ctx.globalAlpha *= 0.05
+    ctx.fillStyle = node.color
+    ctx.fill(path)
+    ctx.globalAlpha /= 0.05
+    ctx.strokeStyle = node.color
+    ctx.lineWidth = flowLineWidth(node.size)
+    ctx.lineJoin = 'round'
+    ctx.stroke(path)
+  }
+  if (hideText) return
+  const lines = nodeLines(node)
+  if (lines.length === 0) return
+  const fs = nodeFontSize(node.size)
+  const lh = fs * LINE_HEIGHT
+  const cx = node.x + node.width / 2
+  const top = node.y + node.height / 2 - (lines.length * lh) / 2
+  ctx.fillStyle = node.color
+  ctx.font = cssFont(fs)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  lines.forEach((line, i) => ctx.fillText(line, cx, top + (i + 0.5) * lh))
+  ctx.textAlign = 'start'
+}
+
+function drawConnector(ctx: CanvasRenderingContext2D, conn: ConnectorItem, hideLabel: boolean): void {
+  const pts = conn.points
+  if (pts.length < 2) return
+  const lw = flowLineWidth(conn.size)
+  const head = arrowHeadSize(lw)
+  // Stop the line short of the tip so it doesn't poke through the arrowhead.
+  const [ex, ey] = pts[pts.length - 1]
+  const [px, py] = pts[pts.length - 2]
+  const len = Math.hypot(ex - px, ey - py) || 1
+  const ux = (ex - px) / len
+  const uy = (ey - py) / len
+  const shorten = Math.min(head * 0.8, len)
+  ctx.beginPath()
+  ctx.moveTo(pts[0][0], pts[0][1])
+  for (let i = 1; i < pts.length - 1; i++) ctx.lineTo(pts[i][0], pts[i][1])
+  ctx.lineTo(ex - ux * shorten, ey - uy * shorten)
+  ctx.strokeStyle = conn.color
+  ctx.lineWidth = lw
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+  ctx.stroke()
+  // Filled arrowhead pointing along the last segment.
+  const wing = head * 0.45
+  ctx.beginPath()
+  ctx.moveTo(ex, ey)
+  ctx.lineTo(ex - ux * head - uy * wing, ey - uy * head + ux * wing)
+  ctx.lineTo(ex - ux * head + uy * wing, ey - uy * head - ux * wing)
+  ctx.closePath()
+  ctx.fillStyle = conn.color
+  ctx.fill()
+
+  if (!conn.label || hideLabel) return
+  const [mx, my] = polylineMidpoint(pts)
+  const fs = labelFontSize(conn.size)
+  const w = conn.labelWidth + 12
+  const h = conn.labelHeight + 6
+  ctx.fillStyle = '#ffffff'
+  ctx.beginPath()
+  ctx.roundRect(mx - w / 2, my - h / 2, w, h, 4)
+  ctx.fill()
+  ctx.fillStyle = conn.color
+  ctx.font = cssFont(fs)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const lines = conn.label.split('\n')
+  const lh = fs * LINE_HEIGHT
+  lines.forEach((line, i) => ctx.fillText(line, mx, my - (lines.length * lh) / 2 + (i + 0.5) * lh))
+  ctx.textAlign = 'start'
+}
+
+/**
+ * Draw one item in world coordinates (the caller sets the camera transform).
+ * `hideText` skips a box's text or an arrow's label (while it is being edited in an overlay).
+ */
+export function drawItem(ctx: CanvasRenderingContext2D, item: SceneItem, geom: Geometry, hideText = false): void {
   switch (item.type) {
+    case 'node':
+      drawNode(ctx, item, geom instanceof Path2D ? geom : null, hideText)
+      break
+    case 'connector':
+      drawConnector(ctx, item, hideText)
+      break
     case 'stroke':
       ctx.fillStyle = item.color
       if (geom instanceof Path2D) ctx.fill(geom)

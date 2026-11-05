@@ -181,3 +181,44 @@ export const DuplicateIcon = () => (
     <path d="M4 16V6a2 2 0 0 1 2-2h10" />
   </Icon>
 )
+
+export const FlowIcon = () => (
+  <Icon>
+    <rect x="2.5" y="4" width="8" height="6" rx="1.2" />
+    <rect x="13.5" y="14" width="8" height="6" rx="1.2" />
+    <path d="M6.5 10v7h5" />
+    <path d="m10 15 2 2-2 2" />
+  </Icon>
+)
+
+export const ProcessIcon = () => (
+  <Icon>
+    <rect x="3" y="6" width="18" height="12" rx="1.5" />
+  </Icon>
+)
+
+export const DecisionIcon = () => (
+  <Icon>
+    <path d="M12 3 21 12 12 21 3 12z" />
+  </Icon>
+)
+
+export const TerminalIcon = () => (
+  <Icon>
+    <rect x="2.5" y="7" width="19" height="10" rx="5" />
+  </Icon>
+)
+
+export const ElbowIcon = () => (
+  <Icon>
+    <path d="M4 6h8v12h6" />
+    <path d="m16 15 3 3-3 3" />
+  </Icon>
+)
+
+export const StraightIcon = () => (
+  <Icon>
+    <path d="M4 18 18 6" />
+    <path d="M12 6h6v6" />
+  </Icon>
+)

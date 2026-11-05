@@ -28,6 +28,14 @@ export interface OverlayOptions {
   marquee?: Rect | null
   /** Eraser outline in screen CSS px. */
   eraser?: { x: number; y: number; r: number } | null
+  /** Extra items drawn as-is on top (flowchart drafts, connectors re-routed during a move). */
+  extras?: readonly SceneItem[]
+  /** Connection dots on a hovered box (screen px); `active` is the one under the pointer (-1 = none). */
+  connectionDots?: { points: [number, number][]; active: number } | null
+  /** Box a new connector would attach to (screen px). */
+  highlight?: Rect | null
+  /** Draggable ends of a selected connector (screen px). */
+  endpointHandles?: [number, number][] | null
   /** A curve "drawing itself": shown up to `progress` (0–1) with a glowing pen tip. */
   reveal?: { item: CurveItem; progress: number } | null
   /** Copy-area mode: dims everything except `rect` (screen CSS px; null = nothing chosen yet). */
@@ -39,6 +47,8 @@ export interface CommittedOptions {
   faded?: ReadonlySet<string>
   /** Not drawn at all (e.g. text currently being edited in the overlay). */
   hidden?: ReadonlySet<string>
+  /** Drawn without its text/label (a box or arrow whose text is being edited). */
+  hideTextOf?: string | null
 }
 
 /**
@@ -92,7 +102,7 @@ export class Renderer {
       const entry = this.entry(item)
       if (!rectsIntersect(entry.bounds, view)) continue
       ctx.globalAlpha = opts.faded?.has(item.id) ? 0.2 : 1
-      drawItem(ctx, item, entry.path)
+      drawItem(ctx, item, entry.path, opts.hideTextOf === item.id)
     }
     ctx.globalAlpha = 1
   }
@@ -113,6 +123,10 @@ export class Renderer {
       this.applyCamera(ctx, cam)
       drawItem(ctx, o.draft, buildItemGeometry(o.draft, false))
     }
+    if (o.extras?.length) {
+      this.applyCamera(ctx, cam)
+      for (const item of o.extras) drawItem(ctx, item, buildItemGeometry(item))
+    }
     if (o.reveal) {
       this.applyCamera(ctx, cam)
       const { tip, color } = drawCurveProgress(ctx, o.reveal.item, o.reveal.progress)
@@ -120,6 +134,37 @@ export class Renderer {
     }
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
     if (o.selection) this.drawSelection(ctx, o.selection.rect, o.selection.handles)
+    if (o.highlight) {
+      const r = o.highlight
+      ctx.strokeStyle = SELECTION_COLOR
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.roundRect(r.minX - 4, r.minY - 4, r.maxX - r.minX + 8, r.maxY - r.minY + 8, 8)
+      ctx.stroke()
+    }
+    if (o.connectionDots) {
+      o.connectionDots.points.forEach(([x, y], i) => {
+        const active = i === o.connectionDots!.active
+        ctx.beginPath()
+        ctx.arc(x, y, active ? 7 : 5, 0, Math.PI * 2)
+        ctx.fillStyle = active ? SELECTION_COLOR : '#ffffff'
+        ctx.fill()
+        ctx.lineWidth = 1.5
+        ctx.strokeStyle = SELECTION_COLOR
+        ctx.stroke()
+      })
+    }
+    if (o.endpointHandles) {
+      for (const [x, y] of o.endpointHandles) {
+        ctx.beginPath()
+        ctx.arc(x, y, 6, 0, Math.PI * 2)
+        ctx.fillStyle = '#ffffff'
+        ctx.fill()
+        ctx.lineWidth = 2
+        ctx.strokeStyle = SELECTION_COLOR
+        ctx.stroke()
+      }
+    }
     if (o.marquee) {
       const r = o.marquee
       ctx.fillStyle = 'rgba(25, 113, 194, 0.08)'

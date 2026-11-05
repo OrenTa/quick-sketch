@@ -24,12 +24,15 @@ _Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working
 - **Images:** ⌘V paste + drag-and-drop; stored once per unique picture (content hash) in a separate
   IndexedDB `assets` store (DB v2), scaled down above 4096 px, cleaned up at startup when unused.
   Bring to front / send to back (⌘⇧] / ⌘⇧[) + selection action bar.
+- **Flowcharts:** Box tool (F) — Step / Decision / Start-End boxes with wrapped text; hover dots to
+  connect, drag to empty space or click a dot to add the next box; arrows stay attached (right-angle or
+  straight), labels, re-attach by dragging an end.
 - **Desktop app:** `Quick Sketch.app` (~10 MB, arm64, ad-hoc signed) + `.dmg`.
 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (69: scene/undo, camera, geometry, transforms, curves, images, storage)
+npm test               # vitest unit tests (92: scene/undo, camera, geometry, transforms, curves, images, flow, storage)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}
@@ -47,14 +50,15 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
     copy-area mode, curve reveal animation, render scheduling. Talks to the UI only through `EngineHooks`.
   - `scene.ts` — ordered `SceneItem[]` + command-based undo (`add` / `remove` / `update`);
     `updateItems(..., { coalesceKey })` merges a continuous gesture (slider drag) into one undo step.
-  - `types.ts` — items: `stroke`, `shape`, `text`, `curve`, `image`. **Items are immutable**: updates replace
+  - `types.ts` — items: `stroke`, `shape`, `text`, `curve`, `image`, `node` (flowchart box), `connector`. **Items are immutable**: updates replace
     the object, so the renderer caches geometry in a `WeakMap` keyed by item.
   - `renderer.ts` — two layers: offscreen committed layer (redrawn only on scene/camera change) +
     visible canvas (blit + in-progress draft, move preview, selection, marquee, eraser, reveal).
   - `draw.ts` (paths + drawing per item type), `geometry.ts` (bounds, hit tests), `transform.ts`
     (move/scale), `camera.ts`, `curves.ts` (curve families, presets, normalization, memo cache),
     `export.ts` (PNG/JPG/region rendering), `clipboard.ts`, `keys.ts`, `id.ts`,
-    `images.ts` (decoded-image registry: sync `get` for drawing, async `load`, downscale + content hash).
+    `images.ts` (decoded-image registry: sync `get` for drawing, async `load`, downscale + content hash),
+    `flow.ts` (pure flowchart logic: side points, elbow routing, re-routing, attach-side choice, word wrap).
 - `src/storage/` — `db.ts` (IndexedDB via `idb`: `sketches` + lightweight `summaries` stores),
   `sketches.ts` (`SketchManager`: debounced autosave, thumbnails, open/new/rename/delete).
 - `src/audio/pencil.ts` — Web Audio pencil synth (band-passed noise + crackle, driven by pen speed).
@@ -77,6 +81,9 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
   (`~/Library/WebKit/com.quicksketch.desktop/`).
 - Save the drawing **before** generating its thumbnail — PNG encoding can take ~1 s, and a reload in
   between used to lose the drawing. Missing thumbnails are backfilled when a sketch is opened.
+- **Connectors reference boxes but cache their route (`points`)**: every change to a box must go through
+  `Engine.withConnectors(changed)` so attached arrows are re-routed in the same undo step; deletes go
+  through `withAttached(ids)`. Everything else can then treat a connector as a plain polyline.
 - **Image pixels never go inside items** (autosave/undo copy items constantly). Items hold `assetId`;
   deleting an image item keeps its asset (undo may restore it); cleanup runs only at startup.
 - Exports/thumbnails must `await ensureImagesLoaded(items)` first — drawing is synchronous.

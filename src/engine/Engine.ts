@@ -1,7 +1,21 @@
 import { newId } from './id'
 import { fitRect, screenToWorld, worldToScreen, zoomAt } from './camera'
 import { CURVES, curveGeometry, type CurveParams } from './curves'
-import { LINE_HEIGHT, fontSizeFor, measureText } from './draw'
+import { LINE_HEIGHT, fitNodeHeight, fontSizeFor, labelFontSize, measureLabel, measureText } from './draw'
+import {
+  DEFAULT_NODE_SIZE,
+  SIDES,
+  bestSide,
+  attachedConnectorIds,
+  connectsTo,
+  nodeFontSize,
+  nodeTextWidth,
+  opposite,
+  polylineMidpoint,
+  rerouteConnector,
+  sideDir,
+  sidePoint,
+} from './flow'
 import {
   constrainShapeEnd,
   itemBounds,
@@ -22,8 +36,13 @@ import {
   isShapeTool,
   type Camera,
   type CurveFamily,
+  type ConnectorEnd,
+  type ConnectorItem,
   type CurveItem,
   type ImageItem,
+  type NodeItem,
+  type NodeShape,
+  type Side,
   type Rect,
   type SceneItem,
   type ShapeItem,
@@ -39,6 +58,9 @@ export interface EngineState {
   selectionCount: number
   /** The selected item when exactly one curve is selected (drives the curve settings panel). */
   selectedCurve: CurveItem | null
+  /** What kinds of flowchart items are selected (drives the selection bar's flow buttons). */
+  selectionHasNodes: boolean
+  selectionHasConnectors: boolean
 }
 
 /** Where and how the UI should show the text-editing overlay. */
@@ -47,14 +69,19 @@ export interface TextEditState {
   text: string
   color: string
   fontSize: number
-  /** Top-left of the text box in CSS pixels, relative to the canvas. */
+  /** Text anchor in CSS pixels relative to the canvas: top-left for 'left', center for 'center'. */
   screenX: number
   screenY: number
   zoom: number
+  align: 'left' | 'center'
+  /** Wrap lines at this width (world units) — box text. */
+  wrapWidth?: number
 }
 
 export interface EngineHooks {
   getBrush(): { color: string; size: number }
+  /** Shape for new boxes and routing for new arrows. */
+  getFlowStyle?(): { shape: NodeShape; routing: 'elbow' | 'straight' }
   onStateChange(state: EngineState): void
   onTextEdit(edit: TextEditState | null): void
   /** Ask the UI to switch tools (e.g. ⌘A switches to Select). */
@@ -102,6 +129,33 @@ const DUPLICATE_OFFSET_PX = 16
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se'
 
+/** Gap between a box and one quick-added from its connection dot (world units). */
+const QUICK_ADD_GAP = 72
+/** Connection dots appear when the pointer is this close to a box (CSS px). */
+const NODE_HOVER_MARGIN_PX = 24
+const DOT_HIT_PX = 9
+
+type Editing =
+  | { kind: 'text'; item: TextItem; isNew: boolean }
+  | { kind: 'node'; item: NodeItem }
+  | { kind: 'label'; item: ConnectorItem }
+
+type AttachTarget = { nodeId: string; side: Side }
+
+type FlowGesture =
+  | {
+      kind: 'connect'
+      pointerId: number
+      fromNode: string
+      fromSide: Side
+      startScreen: [number, number]
+      moved: boolean
+      end: [number, number]
+      target: AttachTarget | null
+    }
+  | { kind: 'reconnect'; pointerId: number; connId: string; which: 'from' | 'to'; end: [number, number]; target: AttachTarget | null }
+  | { kind: 'place'; pointerId: number; start: [number, number]; end: [number, number]; shape: NodeShape }
+
 type SelectGesture =
   | { kind: 'move'; pointerId: number; start: [number, number]; items: SceneItem[]; m: Affine; clickedId: string | null }
   | {
@@ -132,7 +186,10 @@ export class Engine {
   private tool: Tool = 'pen'
   private draft: Draft | null = null
   private erasing: { pointerId: number; ids: Set<string>; last: [number, number] } | null = null
-  private editing: { item: TextItem; isNew: boolean } | null = null
+  private editing: Editing | null = null
+  private flow: FlowGesture | null = null
+  /** Box whose connection dots are showing (pointer is on or near it). */
+  private hoverNodeId: string | null = null
   private selected = new Set<string>()
   private selecting: SelectGesture | null = null
   /** A curve currently "drawing itself". It is already in the scene; this only animates it. */
@@ -396,13 +453,17 @@ export class Engine {
         if (next.type === 'text') {
           const fontSize = fontSizeFor(change.size)
           next = { ...next, fontSize, ...measureText(next.text, fontSize) }
+        } else if (next.type === 'node') {
+          next = fitNodeHeight({ ...next, size: change.size }) // bigger text may need a taller box
+        } else if (next.type === 'connector') {
+          next = { ...next, size: change.size, ...measureLabel(next.label, change.size) }
         } else {
           next = { ...next, size: change.size }
         }
       }
       return next
     })
-    this.scene.updateItems(updated)
+    this.scene.updateItems(this.withConnectors(updated))
   }
 
   /**
@@ -449,16 +510,221 @@ export class Engine {
 
   deleteSelection(): void {
     if (this.selected.size === 0 || this.busy) return
-    this.scene.removeItems(this.selected)
+    this.scene.removeItems(this.withAttached(this.selected)) // a box takes its arrows with it
     this.setSelection([])
   }
 
   duplicateSelection(): void {
     if (this.selected.size === 0 || this.busy) return
     const d = DUPLICATE_OFFSET_PX / this.camera.zoom
-    const copies = this.selectedItems().map((i) => ({ ...transformItem(i, translation(d, d)), id: newId() }))
-    this.scene.addItems(copies)
-    this.setSelection(copies.map((c) => c.id))
+    const m = translation(d, d)
+    const selection = this.selectedItems()
+    const newIds = new Map(selection.map((i) => [i.id, newId()]))
+    const copiedNodes = new Set(selection.filter((i) => i.type === 'node').map((i) => i.id))
+    const copies: SceneItem[] = []
+    for (const item of selection) {
+      if (item.type === 'connector') {
+        // Copy an arrow only if its boxes are copied too; it then connects the copies.
+        const remap = (end: ConnectorEnd): ConnectorEnd | null =>
+          'nodeId' in end
+            ? copiedNodes.has(end.nodeId)
+              ? { nodeId: newIds.get(end.nodeId)!, side: end.side }
+              : null
+            : { x: end.x + d, y: end.y + d }
+        const from = remap(item.from)
+        const to = remap(item.to)
+        if (from && to) copies.push({ ...transformItem(item, m), id: newIds.get(item.id)!, from, to })
+      } else {
+        copies.push({ ...transformItem(item, m), id: newIds.get(item.id)! })
+      }
+    }
+    const lookup = (id: string) => copies.find((c): c is NodeItem => c.id === id && c.type === 'node')
+    const routed = copies.map((c) => (c.type === 'connector' ? rerouteConnector(c, lookup) : c))
+    this.scene.addItems(routed)
+    this.setSelection(routed.map((c) => c.id))
+  }
+
+  // ---- flowcharts ----------------------------------------------------------------
+
+  /** Change the shape of the selected boxes. */
+  setNodeShape(shape: NodeShape): void {
+    if (this.busy) return
+    const changed = this.selectedItems()
+      .filter((i): i is NodeItem => i.type === 'node' && i.shape !== shape)
+      .map((n) => fitNodeHeight({ ...n, shape }))
+    if (changed.length) this.scene.updateItems(this.withConnectors(changed))
+  }
+
+  /** Switch the selected arrows between right-angle and straight. */
+  setConnectorRouting(routing: 'elbow' | 'straight'): void {
+    if (this.busy) return
+    const changed = this.selectedItems()
+      .filter((i): i is ConnectorItem => i.type === 'connector' && i.routing !== routing)
+      .map((c) => ({ ...c, routing }))
+    if (changed.length) this.scene.updateItems(this.withConnectors(changed))
+  }
+
+  private nodeById(id: string): NodeItem | undefined {
+    const item = this.scene.getItems().find((i) => i.id === id)
+    return item?.type === 'node' ? item : undefined
+  }
+
+  /**
+   * The changed items plus every arrow attached to a changed box, re-routed to the new box
+   * positions — so a move/resize/edit and its arrows are one undo step.
+   */
+  private withConnectors(changed: SceneItem[]): SceneItem[] {
+    const changedById = new Map(changed.map((i) => [i.id, i]))
+    const lookup = (id: string) => {
+      const n = changedById.get(id) ?? this.nodeById(id)
+      return n?.type === 'node' ? n : undefined
+    }
+    const nodeIds = new Set(changed.filter((i) => i.type === 'node').map((i) => i.id))
+    const out = changed.map((i) => (i.type === 'connector' ? rerouteConnector(i, lookup) : i))
+    for (const item of this.scene.getItems()) {
+      if (item.type === 'connector' && !changedById.has(item.id) && connectsTo(item, nodeIds)) {
+        out.push(rerouteConnector(item, lookup))
+      }
+    }
+    return out
+  }
+
+  /** The given ids plus the arrows attached to any boxes among them. */
+  private withAttached(ids: Iterable<string>): Set<string> {
+    const set = new Set(ids)
+    const nodeIds = new Set([...set].filter((id) => this.nodeById(id)))
+    for (const id of attachedConnectorIds(this.scene.getItems(), nodeIds)) set.add(id)
+    return set
+  }
+
+  private flowStyle(): { shape: NodeShape; routing: 'elbow' | 'straight' } {
+    return this.hooks.getFlowStyle?.() ?? { shape: 'process', routing: 'elbow' }
+  }
+
+  private makeConnector(from: ConnectorEnd, to: ConnectorEnd, style: { color: string; size: number }): ConnectorItem {
+    return {
+      id: newId(),
+      type: 'connector',
+      color: style.color,
+      size: style.size,
+      from,
+      to,
+      routing: this.flowStyle().routing,
+      points: [],
+      label: '',
+      labelWidth: 0,
+      labelHeight: 0,
+    }
+  }
+
+  /** Topmost box under (or within the hover margin of) a world point. */
+  private nodeNear(wx: number, wy: number, marginPx: number, exclude?: string): NodeItem | null {
+    const m = marginPx / this.camera.zoom
+    const items = this.scene.getItems()
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i]
+      if (it.type !== 'node' || it.id === exclude) continue
+      if (wx >= it.x - m && wx <= it.x + it.width + m && wy >= it.y - m && wy <= it.y + it.height + m) return it
+    }
+    return null
+  }
+
+  private nodeDots(node: NodeItem): [number, number][] {
+    return SIDES.map((s) => worldToScreen(this.camera, ...sidePoint(node, s)))
+  }
+
+  /** The connection dot under a screen point (only on the box whose dots are showing). */
+  private dotAt(sx: number, sy: number): AttachTarget | null {
+    if (!this.hoverNodeId || (this.tool !== 'select' && this.tool !== 'node')) return null
+    const node = this.nodeById(this.hoverNodeId)
+    if (!node) return null
+    const dots = this.nodeDots(node)
+    const i = dots.findIndex(([x, y]) => Math.hypot(x - sx, y - sy) <= DOT_HIT_PX)
+    return i >= 0 ? { nodeId: node.id, side: SIDES[i] } : null
+  }
+
+  /** A draggable end of the single selected arrow under a screen point. */
+  private endpointAt(sx: number, sy: number): { connId: string; which: 'from' | 'to' } | null {
+    const conn = this.singleSelectedConnector()
+    if (!conn || conn.points.length < 2) return null
+    const ends: ['from' | 'to', [number, number]][] = [
+      ['from', conn.points[0]],
+      ['to', conn.points[conn.points.length - 1]],
+    ]
+    for (const [which, p] of ends) {
+      const [x, y] = worldToScreen(this.camera, ...p)
+      if (Math.hypot(x - sx, y - sy) <= DOT_HIT_PX) return { connId: conn.id, which }
+    }
+    return null
+  }
+
+  private singleSelectedConnector(): ConnectorItem | null {
+    if (this.selected.size !== 1) return null
+    const [item] = this.selectedItems()
+    return item?.type === 'connector' ? item : null
+  }
+
+  /**
+   * Box + side an arrow end would attach to at this world point: the dot under the pointer if
+   * it is right on one, otherwise the side facing the arrow's other end (`from`).
+   */
+  private attachTargetAt(wx: number, wy: number, from: [number, number], exclude?: string): AttachTarget | null {
+    const node = this.nodeNear(wx, wy, 12, exclude)
+    if (!node) return null
+    const tol = (DOT_HIT_PX * 1.5) / this.camera.zoom
+    const onDot = SIDES.find((s) => {
+      const [px, py] = sidePoint(node, s)
+      return Math.hypot(px - wx, py - wy) <= tol
+    })
+    return { nodeId: node.id, side: onDot ?? bestSide(node, [wx, wy], from) }
+  }
+
+  private placeNode(shape: NodeShape, cx: number, cy: number, style: { color: string; size: number }, size?: { width: number; height: number }): NodeItem {
+    const { width, height } = size ?? DEFAULT_NODE_SIZE[shape]
+    return { id: newId(), type: 'node', shape, color: style.color, size: style.size, x: cx - width / 2, y: cy - height / 2, width, height, text: '' }
+  }
+
+  /** Add new flow items as one undo step, select `focus` and start typing in it. */
+  private commitFlowItems(items: SceneItem[], focus: NodeItem | null): void {
+    const added = new Map(items.map((i) => [i.id, i]))
+    const lookup = (id: string) => {
+      const n = added.get(id) ?? this.nodeById(id)
+      return n?.type === 'node' ? n : undefined
+    }
+    this.scene.addItems(items.map((i) => (i.type === 'connector' ? rerouteConnector(i, lookup) : i)))
+    if (this.tool !== 'select') {
+      this.tool = 'select'
+      this.hooks.onRequestTool('select')
+      this.updateCursor()
+    }
+    if (focus) {
+      this.setSelection([focus.id])
+      this.editing = { kind: 'node', item: focus }
+      this.afterEditStart()
+    }
+  }
+
+  /** Click on a connection dot: a new box one step away in that direction, connected. */
+  private quickAdd(source: NodeItem, side: Side): void {
+    const shape: NodeShape = 'process' // the next thing after a start, step or decision is usually a step
+    const { width, height } = DEFAULT_NODE_SIZE[shape]
+    const [dx, dy] = sideDir(side)
+    const scx = source.x + source.width / 2
+    const scy = source.y + source.height / 2
+    // Center-to-center distance so the gap between the boxes is QUICK_ADD_GAP.
+    const stepX = (source.width + width) / 2 + QUICK_ADD_GAP
+    const stepY = (source.height + height) / 2 + QUICK_ADD_GAP
+    let node = this.placeNode(shape, scx + dx * stepX, scy + dy * stepY, source)
+    // If that spot is taken, keep stepping further out.
+    for (let k = 0; k < 8; k++) {
+      const overlaps = this.scene
+        .getItems()
+        .some((i) => i.type === 'node' && rectsIntersect(itemBounds(i), itemBounds(node)))
+      if (!overlaps) break
+      node = { ...node, x: node.x + dx * (width + QUICK_ADD_GAP), y: node.y + dy * (height + QUICK_ADD_GAP) }
+    }
+    const conn = this.makeConnector({ nodeId: source.id, side }, { nodeId: node.id, side: opposite(side) }, source)
+    this.commitFlowItems([node, conn], node)
   }
 
   selectAll(): void {
@@ -495,12 +761,27 @@ export class Engine {
    * Empty text deletes the item (or discards a new one).
    */
   commitText(text: string): void {
-    if (!this.editing) return
-    const { item, isNew } = this.editing
+    const ed = this.editing
+    if (!ed) return
     this.editing = null
     this.hooks.onTextEdit(null)
 
     const trimmed = text.replace(/\s+$/, '')
+    if (ed.kind === 'node') {
+      const cur = this.nodeById(ed.item.id)
+      if (cur && trimmed !== cur.text) this.scene.updateItems(this.withConnectors([fitNodeHeight({ ...cur, text: trimmed })]))
+      this.committedDirty = true
+      this.requestRender()
+      return
+    }
+    if (ed.kind === 'label') {
+      const cur = this.scene.getItems().find((i): i is ConnectorItem => i.id === ed.item.id && i.type === 'connector')
+      if (cur && trimmed !== cur.label) this.scene.updateItem({ ...cur, label: trimmed, ...measureLabel(trimmed, cur.size) })
+      this.committedDirty = true
+      this.requestRender()
+      return
+    }
+    const { item, isNew } = ed
     if (!trimmed) {
       if (!isNew) this.scene.removeItems([item.id])
     } else if (isNew) {
@@ -516,12 +797,18 @@ export class Engine {
 
   /** True while a gesture that creates or deletes items is in progress. */
   private get busy(): boolean {
-    return this.draft !== null || this.erasing !== null || this.editing !== null || this.selecting !== null
+    return (
+      this.draft !== null ||
+      this.erasing !== null ||
+      this.editing !== null ||
+      this.selecting !== null ||
+      this.flow !== null
+    )
   }
 
   private onPointerDown = (e: PointerEvent) => {
     this.finishReveal()
-    if (this.draft || this.erasing || this.selecting || this.panning) return
+    if (this.draft || this.erasing || this.selecting || this.panning || this.flow) return
     const [sx, sy] = this.local(e)
 
     if (e.button === 1 || (e.button === 0 && this.spaceDown)) {
@@ -551,8 +838,40 @@ export class Engine {
     const [wx, wy] = screenToWorld(this.camera, sx, sy)
     const { color, size } = this.hooks.getBrush()
 
+    // Flowcharts: drag an arrow's end, or start an arrow from a box's connection dot.
+    if (this.tool === 'select' || this.tool === 'node') {
+      const end = this.tool === 'select' ? this.endpointAt(sx, sy) : null
+      const dot = end ? null : this.dotAt(sx, sy)
+      if (end || dot) {
+        e.preventDefault()
+        this.canvas.setPointerCapture(e.pointerId)
+        this.flow = end
+          ? { kind: 'reconnect', pointerId: e.pointerId, connId: end.connId, which: end.which, end: [wx, wy], target: null }
+          : {
+              kind: 'connect',
+              pointerId: e.pointerId,
+              fromNode: dot!.nodeId,
+              fromSide: dot!.side,
+              startScreen: [sx, sy],
+              moved: false,
+              end: [wx, wy],
+              target: null,
+            }
+        this.committedDirty = true
+        this.requestRender()
+        return
+      }
+    }
+
     if (this.tool === 'select') {
       this.beginSelectGesture(e, sx, sy, wx, wy)
+      return
+    }
+
+    if (this.tool === 'node') {
+      this.canvas.setPointerCapture(e.pointerId)
+      this.flow = { kind: 'place', pointerId: e.pointerId, start: [wx, wy], end: [wx, wy], shape: this.flowStyle().shape }
+      this.requestRender()
       return
     }
 
@@ -601,8 +920,37 @@ export class Engine {
       this.updateSelectGesture(e)
       return
     }
+    if (this.flow && e.pointerId === this.flow.pointerId) {
+      const [sx, sy] = this.local(e)
+      const [wx, wy] = screenToWorld(this.camera, sx, sy)
+      const f = this.flow
+      f.end = [wx, wy]
+      if (f.kind === 'connect') {
+        f.moved ||= Math.hypot(sx - f.startScreen[0], sy - f.startScreen[1]) > 4
+        const source = this.nodeById(f.fromNode)
+        f.target = source ? this.attachTargetAt(wx, wy, sidePoint(source, f.fromSide), f.fromNode) : null
+      } else if (f.kind === 'reconnect') {
+        const conn = this.scene.getItems().find((i): i is ConnectorItem => i.id === f.connId && i.type === 'connector')
+        // The end that stays put: an arrow's first point is its "from" end, the last its "to" end.
+        const fixed = conn ? (f.which === 'to' ? conn.points[0] : conn.points[conn.points.length - 1]) : f.end
+        f.target = fixed ? this.attachTargetAt(wx, wy, fixed) : null
+      }
+      this.requestRender()
+      return
+    }
+    // Show connection dots on the box under / near the pointer.
+    if ((this.tool === 'select' || this.tool === 'node') && !this.busy && !this.panning && !this.spaceDown) {
+      const [wx, wy] = screenToWorld(this.camera, ...this.hover)
+      const near = this.nodeNear(wx, wy, NODE_HOVER_MARGIN_PX)?.id ?? null
+      if (near !== this.hoverNodeId || near) {
+        this.hoverNodeId = near
+        this.requestRender()
+      }
+    }
     if (this.tool === 'select' && !this.busy && !this.panning && !this.spaceDown) {
       this.canvas.style.cursor = this.hoverCursor(...this.hover)
+    } else if (this.tool === 'node' && !this.busy) {
+      this.canvas.style.cursor = this.dotAt(...this.hover) ? 'crosshair' : 'copy'
     }
 
     if (this.panning && e.pointerId === this.panning.pointerId) {
@@ -643,6 +991,7 @@ export class Engine {
 
   private onPointerLeave = () => {
     this.hover = null
+    this.hoverNodeId = null
     this.requestRender()
   }
 
@@ -669,6 +1018,10 @@ export class Engine {
       this.endSelectGesture()
       return
     }
+    if (this.flow && e.pointerId === this.flow.pointerId) {
+      this.endFlowGesture()
+      return
+    }
     if (this.draft && e.pointerId === this.draft.pointerId) {
       const { item } = this.draft
       this.draft = null
@@ -685,7 +1038,7 @@ export class Engine {
       const { ids } = this.erasing
       this.erasing = null
       // One undo step per erase gesture, however many items it touched.
-      if (ids.size > 0) this.scene.removeItems(ids)
+      if (ids.size > 0) this.scene.removeItems(this.withAttached(ids))
       this.committedDirty = true
       this.requestRender()
     }
@@ -734,6 +1087,7 @@ export class Engine {
 
   /** The resize handle under a screen point, with the world corner it drags and the fixed opposite corner. */
   private handleAt(sx: number, sy: number): { corner: Corner; drag: [number, number]; anchor: [number, number] } | null {
+    if (this.onlyConnectorsSelected()) return null // arrows are reshaped by their ends, not resized
     const b = this.selectionBounds()
     const r = this.selectionScreenRect()
     if (!b || !r) return null
@@ -748,7 +1102,13 @@ export class Engine {
     return hit ? { corner: hit.corner, drag: hit.drag, anchor: hit.anchor } : null
   }
 
+  private onlyConnectorsSelected(): boolean {
+    return this.selected.size > 0 && this.selectedItems().every((i) => i.type === 'connector')
+  }
+
   private hoverCursor(sx: number, sy: number): string {
+    if (this.endpointAt(sx, sy)) return 'grab'
+    if (this.dotAt(sx, sy)) return 'crosshair'
     const h = this.handleAt(sx, sy)
     if (h) return h.corner === 'nw' || h.corner === 'se' ? 'nwse-resize' : 'nesw-resize'
     const [wx, wy] = screenToWorld(this.camera, sx, sy)
@@ -838,11 +1198,13 @@ export class Engine {
       if (!isIdentity(g.m)) {
         const resized = g.kind === 'resize'
         this.scene.updateItems(
-          g.items.map((item) => {
-            const next = transformItem(item, g.m)
-            // Re-measure scaled text so its box matches the real glyph widths.
-            return resized && next.type === 'text' ? { ...next, ...measureText(next.text, next.fontSize) } : next
-          }),
+          this.withConnectors(
+            g.items.map((item) => {
+              const next = transformItem(item, g.m)
+              // Re-measure scaled text so its box matches the real glyph widths.
+              return resized && next.type === 'text' ? { ...next, ...measureText(next.text, next.fontSize) } : next
+            }),
+          ),
         )
       } else if (g.kind === 'move' && g.clickedId && this.selected.size > 1) {
         // Plain click (no drag) on one item of a multi-selection selects just that item.
@@ -857,13 +1219,109 @@ export class Engine {
     if (this.tool !== 'select' || this.busy) return
     const [wx, wy] = screenToWorld(this.camera, ...this.local(e))
     const hit = this.itemAt(wx, wy)
-    if (hit?.type === 'text') this.editExisting(hit)
+    if (hit) this.editItem(hit)
+  }
+
+  /** Start editing an item's text: text boxes, box labels and arrow labels. */
+  private editItem(item: SceneItem): void {
+    if (item.type === 'text') this.editExisting(item)
+    else if (item.type === 'node') {
+      this.editing = { kind: 'node', item }
+      this.afterEditStart()
+    } else if (item.type === 'connector') {
+      this.editing = { kind: 'label', item }
+      this.afterEditStart()
+    }
+  }
+
+  private endFlowGesture(): void {
+    const f = this.flow!
+    this.flow = null
+    this.committedDirty = true
+    this.requestRender()
+    const brush = this.hooks.getBrush()
+
+    if (f.kind === 'place') {
+      const [ax, ay] = f.start
+      const [bx, by] = f.end
+      const dragged = Math.hypot(bx - ax, by - ay) * this.camera.zoom > 8
+      const node = dragged
+        ? this.placeNode(f.shape, (ax + bx) / 2, (ay + by) / 2, brush, {
+            width: Math.max(40, Math.abs(bx - ax)),
+            height: Math.max(30, Math.abs(by - ay)),
+          })
+        : this.placeNode(f.shape, ax, ay, brush)
+      this.commitFlowItems([node], node)
+      return
+    }
+
+    if (f.kind === 'reconnect') {
+      const conn = this.scene.getItems().find((i): i is ConnectorItem => i.id === f.connId && i.type === 'connector')
+      if (!conn) return
+      const end: ConnectorEnd = f.target ?? { x: f.end[0], y: f.end[1] }
+      this.scene.updateItems(this.withConnectors([{ ...conn, [f.which]: end }]))
+      return
+    }
+
+    const source = this.nodeById(f.fromNode)
+    if (!source) return
+    if (!f.moved) {
+      this.quickAdd(source, f.fromSide)
+    } else if (f.target) {
+      this.commitFlowItems([this.makeConnector({ nodeId: source.id, side: f.fromSide }, f.target, source)], null)
+    } else {
+      // Dropped on empty canvas: a new box there, attached on the side facing the source.
+      const node = this.placeNode('process', f.end[0], f.end[1], source)
+      const [fx, fy] = sidePoint(source, f.fromSide)
+      const conn = this.makeConnector({ nodeId: source.id, side: f.fromSide }, { nodeId: node.id, side: bestSide(node, f.end, [fx, fy]) }, source)
+      this.commitFlowItems([node, conn], node)
+    }
+  }
+
+  /** In-progress flow items to draw on top (arrow being dragged, box being placed). */
+  private flowDraft(): SceneItem[] {
+    const f = this.flow
+    if (!f) return []
+    const brush = this.hooks.getBrush()
+    if (f.kind === 'place') {
+      const [ax, ay] = f.start
+      const [bx, by] = f.end
+      if (Math.hypot(bx - ax, by - ay) * this.camera.zoom <= 8) return []
+      return [this.placeNode(f.shape, (ax + bx) / 2, (ay + by) / 2, brush, { width: Math.abs(bx - ax), height: Math.abs(by - ay) })]
+    }
+    const lookup = (id: string) => this.nodeById(id)
+    const free: ConnectorEnd = f.target ?? { x: f.end[0], y: f.end[1] }
+    if (f.kind === 'connect') {
+      if (!f.moved) return []
+      const source = this.nodeById(f.fromNode)
+      if (!source) return []
+      return [rerouteConnector(this.makeConnector({ nodeId: source.id, side: f.fromSide }, free, source), lookup)]
+    }
+    const conn = this.scene.getItems().find((i): i is ConnectorItem => i.id === f.connId && i.type === 'connector')
+    return conn ? [rerouteConnector({ ...conn, [f.which]: free }, lookup)] : []
+  }
+
+  /** Arrows attached to boxes being moved/resized, re-routed live (they're hidden in the committed layer). */
+  private transformPreview(g: { items: SceneItem[]; m: Affine }): { ids: Set<string>; extras: SceneItem[] } {
+    const movingIds = new Set(g.items.map((i) => i.id))
+    const moved = new Map(
+      g.items.filter((i): i is NodeItem => i.type === 'node').map((n) => [n.id, transformItem(n, g.m)]),
+    )
+    const nodeIds = new Set(moved.keys())
+    const lookup = (id: string) => moved.get(id) ?? this.nodeById(id)
+    const conns = this.scene
+      .getItems()
+      .filter((i): i is ConnectorItem => i.type === 'connector' && (movingIds.has(i.id) || connectsTo(i, nodeIds)))
+    return {
+      ids: new Set(conns.map((c) => c.id)),
+      extras: conns.map((c) => rerouteConnector(movingIds.has(c.id) ? transformItem(c, g.m) : c, lookup)),
+    }
   }
 
   // ---- text ------------------------------------------------------------------
 
   private editExisting(item: TextItem): void {
-    this.editing = { item, isNew: false }
+    this.editing = { kind: 'text', item, isNew: false }
     this.afterEditStart()
   }
 
@@ -890,7 +1348,7 @@ export class Engine {
       width: 0,
       height: fontSize * LINE_HEIGHT,
     }
-    this.editing = { item, isNew: true }
+    this.editing = { kind: 'text', item, isNew: true }
     this.afterEditStart()
   }
 
@@ -1005,6 +1463,11 @@ export class Engine {
         this.setSelection([])
         return
       }
+      if (key === 'enter' && !mod && this.selected.size === 1) {
+        e.preventDefault()
+        this.editItem(this.selectedItems()[0])
+        return
+      }
       if (mod && key === 'd') {
         e.preventDefault()
         this.duplicateSelection()
@@ -1026,7 +1489,7 @@ export class Engine {
         e.preventDefault()
         const step = (e.shiftKey ? 10 : 1) / this.camera.zoom
         const m = translation(arrows[key][0] * step, arrows[key][1] * step)
-        this.scene.updateItems(this.selectedItems().map((i) => transformItem(i, m)))
+        this.scene.updateItems(this.withConnectors(this.selectedItems().map((i) => transformItem(i, m))))
         return
       }
     }
@@ -1118,22 +1581,50 @@ export class Engine {
         this.updateRevealSound(revealProgress)
       }
     }
+    const g = this.selecting
+    const transform = g && g.kind !== 'marquee' ? g : null
+    const preview = transform ? this.transformPreview(transform) : null
     if (this.committedDirty) {
-      const g = this.selecting
       const hidden = new Set<string>()
-      if (this.editing) hidden.add(this.editing.item.id)
-      if (g && g.kind !== 'marquee') for (const i of g.items) hidden.add(i.id)
+      if (this.editing?.kind === 'text') hidden.add(this.editing.item.id)
+      if (transform) for (const i of transform.items) hidden.add(i.id)
+      if (preview) for (const id of preview.ids) hidden.add(id)
+      if (this.flow?.kind === 'reconnect') hidden.add(this.flow.connId)
       if (this.reveal) hidden.add(this.reveal.item.id) // drawn progressively on top instead
       this.renderer.renderCommitted(this.scene.getItems(), this.camera, {
         faded: this.erasing?.ids,
         hidden,
+        hideTextOf: this.editing && this.editing.kind !== 'text' ? this.editing.item.id : null,
       })
       this.committedDirty = false
     }
-    const g = this.selecting
-    const transform = g && g.kind !== 'marquee' ? g : null
+    // Connection dots: on the box an arrow would attach to while dragging, else on the hovered box.
+    let connectionDots: { points: [number, number][]; active: number } | null = null
+    let highlight: Rect | null = null
+    const f = this.flow
+    if (f && f.kind !== 'place' && f.target) {
+      const node = this.nodeById(f.target.nodeId)
+      if (node) {
+        connectionDots = { points: this.nodeDots(node), active: SIDES.indexOf(f.target.side) }
+        const [ax, ay] = worldToScreen(this.camera, node.x, node.y)
+        const [bx, by] = worldToScreen(this.camera, node.x + node.width, node.y + node.height)
+        highlight = { minX: ax, minY: ay, maxX: bx, maxY: by }
+      }
+    } else if (!f && !this.busy && this.hoverNodeId && this.hover && (this.tool === 'select' || this.tool === 'node') && !this.spaceDown) {
+      const node = this.nodeById(this.hoverNodeId)
+      if (node) {
+        const dot = this.dotAt(...this.hover)
+        connectionDots = { points: this.nodeDots(node), active: dot ? SIDES.indexOf(dot.side) : -1 }
+      }
+    }
+    const single = this.singleSelectedConnector()
+    const endpointHandles =
+      single && !this.busy && single.points.length >= 2
+        ? [single.points[0], single.points[single.points.length - 1]].map((p) => worldToScreen(this.camera, ...p))
+        : null
     const showEraser = this.tool === 'eraser' && this.hover && !this.panning && !this.spaceDown
-    const selRect = this.selected.size > 0 && !this.editing ? this.selectionScreenRect(transform?.m) : null
+    const selRect =
+      this.selected.size > 0 && !this.editing && !single ? this.selectionScreenRect(transform?.m) : null
     let marquee: Rect | null = null
     if (g?.kind === 'marquee') {
       const [ax, ay] = worldToScreen(this.camera, ...g.start)
@@ -1142,8 +1633,12 @@ export class Engine {
     }
     this.renderer.composite(this.camera, {
       draft: this.draft?.item ?? null,
-      moving: transform ? { items: transform.items, m: transform.m } : null,
-      selection: selRect ? { rect: selRect, handles: g?.kind !== 'marquee' } : null,
+      moving: transform ? { items: transform.items.filter((i) => i.type !== 'connector'), m: transform.m } : null,
+      extras: [...(preview?.extras ?? []), ...this.flowDraft()],
+      connectionDots,
+      highlight,
+      endpointHandles,
+      selection: selRect ? { rect: selRect, handles: g?.kind !== 'marquee' && !this.onlyConnectorsSelected() } : null,
       marquee,
       eraser: showEraser && !this.capture ? { x: this.hover![0], y: this.hover![1], r: ERASER_RADIUS_PX } : null,
       capture: this.capture ? { rect: this.captureScreenRect() } : null,
@@ -1167,6 +1662,8 @@ export class Engine {
       zoom: this.camera.zoom,
       selectionCount: this.selected.size,
       selectedCurve: this.selectedCurve(),
+      selectionHasNodes: this.selectedItems().some((i) => i.type === 'node'),
+      selectionHasConnectors: this.selectedItems().some((i) => i.type === 'connector'),
     })
   }
 
@@ -1178,18 +1675,41 @@ export class Engine {
   }
 
   private emitTextEdit(): void {
-    if (!this.editing) return
-    const { item } = this.editing
-    const [screenX, screenY] = worldToScreen(this.camera, item.x, item.y)
-    this.hooks.onTextEdit({
-      id: item.id,
-      text: item.text,
-      color: item.color,
-      fontSize: item.fontSize,
-      screenX,
-      screenY,
-      zoom: this.camera.zoom,
-    })
+    const ed = this.editing
+    if (!ed) return
+    const zoom = this.camera.zoom
+    if (ed.kind === 'text') {
+      const { item } = ed
+      const [screenX, screenY] = worldToScreen(this.camera, item.x, item.y)
+      this.hooks.onTextEdit({ id: item.id, text: item.text, color: item.color, fontSize: item.fontSize, screenX, screenY, zoom, align: 'left' })
+    } else if (ed.kind === 'node') {
+      const node = this.nodeById(ed.item.id) ?? ed.item
+      const [screenX, screenY] = worldToScreen(this.camera, node.x + node.width / 2, node.y + node.height / 2)
+      this.hooks.onTextEdit({
+        id: node.id,
+        text: node.text,
+        color: node.color,
+        fontSize: nodeFontSize(node.size),
+        screenX,
+        screenY,
+        zoom,
+        align: 'center',
+        wrapWidth: nodeTextWidth(node),
+      })
+    } else {
+      const conn = ed.item
+      const [screenX, screenY] = worldToScreen(this.camera, ...polylineMidpoint(conn.points))
+      this.hooks.onTextEdit({
+        id: conn.id,
+        text: conn.label,
+        color: conn.color,
+        fontSize: labelFontSize(conn.size),
+        screenX,
+        screenY,
+        zoom,
+        align: 'center',
+      })
+    }
   }
 
   private updateCursor(): void {

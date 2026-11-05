@@ -51,6 +51,15 @@ While a curve draws itself, a synthesized pencil-on-paper sound plays (filtered 
 are scaled down. Proportional resize, whole-item erase, included in autosave/thumbnails/export/clipboard.
 Bring to front / send to back for any selection (⌘⇧] / ⌘⇧[ and a selection action bar).
 
+### Flowcharts *(added)*
+Box tool (F) with Step / Decision / Start-End shapes and centered, wrapped text (boxes grow around their center to fit).
+Hovering a box shows 4 connection dots: drag to another box to connect, drag to empty space to create a connected box,
+or click to quick-add the next step. Arrows reference boxes (side + id) and are re-routed (right-angle by default,
+straight optional) in the same undo step whenever a box changes; dropped arrows attach to the side nearest the drop
+that doesn't face away from the arrow's origin. Arrow labels, re-attaching ends, shape/routing switches in the
+selection bar; deleting a box deletes its arrows; duplicating boxes with their arrow duplicates the connection.
+Not yet: routing around obstacles, alignment guides, more shapes, swimlanes.
+
 ### P1 — Next
 Highlighter, lasso select (move/delete), pixel eraser, rotate, copy/paste, shape fill, dark mode, SVG export, image paste.
 

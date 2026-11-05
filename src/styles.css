@@ -209,7 +209,7 @@ body,
   background: transparent;
   resize: none;
   overflow: hidden;
-  white-space: pre;
+  white-space: pre; /* overridden inline for wrapped box text */
   box-sizing: content-box;
   min-width: 8px;
 }
@@ -606,4 +606,39 @@ textarea {
   font-weight: 500;
   pointer-events: none;
   z-index: 5;
+}
+
+/* ---- flowchart box menu ---- */
+.flow-menu {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: 260px;
+}
+.menu.flow-menu button {
+  justify-content: flex-start !important;
+  gap: 10px;
+  height: 44px;
+}
+.menu.flow-menu button.active {
+  background: var(--active-bg);
+  color: var(--active-fg);
+}
+.flow-menu-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.2;
+}
+.flow-menu-text small {
+  font-size: 11px;
+  color: rgba(0, 0, 0, 0.5);
+}
+.flow-menu-tip {
+  margin-top: 4px;
+  padding: 8px 10px 6px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(0, 0, 0, 0.6);
 }

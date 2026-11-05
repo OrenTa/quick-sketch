@@ -45,6 +45,10 @@ export function App() {
       onStateChange: (state) => useAppStore.getState().setEngineState(state),
       onTextEdit: setTextEdit,
       onRequestTool: (tool) => useAppStore.getState().setTool(tool),
+      getFlowStyle: () => {
+        const { nodeShape, connectorRouting } = useAppStore.getState()
+        return { shape: nodeShape, routing: connectorRouting }
+      },
       onDocumentChange: (kind) => mgr?.markDirty(kind),
       revealSound: pencil,
     })
