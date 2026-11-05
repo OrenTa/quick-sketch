@@ -1,6 +1,13 @@
+import { curveGeometry, curveLineWidth, rainbowColor, type Pt } from './curves'
 import { arrowHead } from './geometry'
 import { buildStrokePath } from './strokePath'
-import type { SceneItem, ShapeItem } from './types'
+import type { CurveItem, SceneItem, ShapeItem } from './types'
+
+/** Cached drawable geometry: a single path, or colored chunks for rainbow curves. */
+export type Geometry = Path2D | { chunks: { path: Path2D; color: string }[] } | null
+
+/** Rainbow curves are split into this many color bands along their length. */
+const RAINBOW_CHUNKS = 64
 
 export const FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
 export const LINE_HEIGHT = 1.25
@@ -54,26 +61,133 @@ export function buildShapePath(item: ShapeItem): Path2D {
   return p
 }
 
+/** Point ranges [from, to) per color band; consecutive bands share an endpoint so lines join up. */
+function chunkRanges(n: number, rainbow: boolean): [number, number][] {
+  if (!rainbow) return [[0, n]]
+  const out: [number, number][] = []
+  for (let c = 0; c < RAINBOW_CHUNKS; c++) {
+    const from = Math.floor((c * n) / RAINBOW_CHUNKS)
+    const to = Math.min(n, Math.floor(((c + 1) * n) / RAINBOW_CHUNKS) + 1)
+    if (to - from > 1) out.push([from, to])
+  }
+  return out
+}
+
+/** Trace normalized curve points [from, to) into a path in world coordinates. Returns the last point. */
+function traceCurve(
+  path: Path2D | CanvasRenderingContext2D,
+  item: CurveItem,
+  pts: Pt[],
+  from: number,
+  to: number,
+): [number, number] | null {
+  let penDown = false
+  let last: [number, number] | null = null
+  for (let i = from; i < to; i++) {
+    const [nx, ny] = pts[i]
+    if (Number.isNaN(nx)) {
+      penDown = false
+      continue
+    }
+    const x = item.cx + nx * item.rx
+    const y = item.cy + ny * item.ry
+    if (penDown) path.lineTo(x, y)
+    else path.moveTo(x, y)
+    penDown = true
+    last = [x, y]
+  }
+  return last
+}
+
+function buildCurveGeometry(item: CurveItem): Geometry {
+  const pts = curveGeometry(item.family, item.params).points
+  const ranges = chunkRanges(pts.length, item.rainbow)
+  if (!item.rainbow) {
+    const path = new Path2D()
+    traceCurve(path, item, pts, 0, pts.length)
+    return path
+  }
+  return {
+    chunks: ranges.map(([from, to], i) => {
+      const path = new Path2D()
+      traceCurve(path, item, pts, from, to)
+      return { path, color: rainbowColor(i / Math.max(1, ranges.length - 1)) }
+    }),
+  }
+}
+
+/**
+ * Draw the first `progress` (0–1) of a curve, for the "drawing itself" animation.
+ * Returns the pen tip in world coordinates.
+ */
+export function drawCurveProgress(
+  ctx: CanvasRenderingContext2D,
+  item: CurveItem,
+  progress: number,
+): { tip: [number, number] | null; color: string } {
+  const pts = curveGeometry(item.family, item.params).points
+  const end = Math.max(2, Math.min(pts.length, Math.ceil(pts.length * progress)))
+  const ranges = chunkRanges(pts.length, item.rainbow)
+  setCurveStyle(ctx, item)
+  let tip: [number, number] | null = null
+  let color = item.color
+  for (let i = 0; i < ranges.length; i++) {
+    const [from, to] = ranges[i]
+    if (from >= end) break
+    color = item.rainbow ? rainbowColor(i / Math.max(1, ranges.length - 1)) : item.color
+    ctx.beginPath()
+    tip = traceCurve(ctx, item, pts, from, Math.min(to, end)) ?? tip
+    ctx.strokeStyle = color
+    ctx.stroke()
+  }
+  return { tip, color }
+}
+
+function setCurveStyle(ctx: CanvasRenderingContext2D, item: CurveItem): void {
+  ctx.lineWidth = curveLineWidth(item)
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+}
+
 /** Geometry to cache for an item. `complete: false` is for an in-progress pen stroke. */
-export function buildItemPath(item: SceneItem, complete = true): Path2D | null {
-  if (item.type === 'stroke') return buildStrokePath(item, complete)
-  if (item.type === 'shape') return buildShapePath(item)
-  return null
+export function buildItemGeometry(item: SceneItem, complete = true): Geometry {
+  switch (item.type) {
+    case 'stroke':
+      return buildStrokePath(item, complete)
+    case 'shape':
+      return buildShapePath(item)
+    case 'curve':
+      return buildCurveGeometry(item)
+    case 'text':
+      return null
+  }
 }
 
 /** Draw one item in world coordinates (the caller sets the camera transform). */
-export function drawItem(ctx: CanvasRenderingContext2D, item: SceneItem, path: Path2D | null): void {
+export function drawItem(ctx: CanvasRenderingContext2D, item: SceneItem, geom: Geometry): void {
   switch (item.type) {
     case 'stroke':
       ctx.fillStyle = item.color
-      if (path) ctx.fill(path)
+      if (geom instanceof Path2D) ctx.fill(geom)
       break
     case 'shape':
       ctx.strokeStyle = item.color
       ctx.lineWidth = item.size
       ctx.lineCap = 'round'
       ctx.lineJoin = 'round'
-      if (path) ctx.stroke(path)
+      if (geom instanceof Path2D) ctx.stroke(geom)
+      break
+    case 'curve':
+      setCurveStyle(ctx, item)
+      if (geom instanceof Path2D) {
+        ctx.strokeStyle = item.color
+        ctx.stroke(geom)
+      } else if (geom) {
+        for (const chunk of geom.chunks) {
+          ctx.strokeStyle = chunk.color
+          ctx.stroke(chunk.path)
+        }
+      }
       break
     case 'text': {
       ctx.fillStyle = item.color

@@ -1,4 +1,7 @@
 import { BRUSH_SIZES, PALETTE, useAppStore } from '../store'
+import type { CurveParams } from '../engine/curves'
+import type { CurveFamily } from '../engine/types'
+import { CurvesMenu } from './CurvesMenu'
 import { ExportMenu } from './ExportMenu'
 import type { StyleChange } from '../engine/Engine'
 import type { Tool } from '../engine/types'
@@ -25,9 +28,10 @@ interface Props {
   onCopy(): void
   onCopyArea(): void
   capturing: boolean
+  onAddCurve(family: CurveFamily, params: CurveParams, rainbow: boolean, label: string): void
 }
 
-export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, capturing }: Props) {
+export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, capturing, onAddCurve }: Props) {
   const tool = useAppStore((s) => s.tool)
   const color = useAppStore((s) => s.color)
   const size = useAppStore((s) => s.size)
@@ -41,6 +45,7 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, capturing }: Pr
           <ToolIcon />
         </button>
       ))}
+      <CurvesMenu onAdd={onAddCurve} />
 
       <div className="sep" />
 

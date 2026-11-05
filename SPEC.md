@@ -39,6 +39,11 @@ Collaboration / cloud sync, pro raster painting, animation, plugins, AI features
 11. **Select / move:** click or box-select (⇧ to add), drag to move, corner handles to resize (⇧ or text → proportional), restyle selection from toolbar, duplicate, delete, nudge. *(pulled forward from P1)*
 12. **Shortcuts:** `V` select, `B` pen, `L` line, `A` arrow, `R` rect, `O` ellipse, `T` text, `E` eraser, `1–8` colors, `Cmd+Z` / `Cmd+Shift+Z`, `Cmd+S` save PNG, `Cmd+Shift+S` save JPG, `Cmd+O` gallery, `Cmd+C` copy image, `Shift+C` copy area, `?` help.
 
+### Math curves *(added)*
+Toolbar ✿ menu of parametric sin/cos curves — rose, spirograph, Lissajous, butterfly, harmonograph, heart, Maurer rose — plus "Surprise me".
+New curves draw themselves (animated pen with glowing tip), land in the center of the view, and are selected.
+Curves store their recipe (family + params), so a selected curve can be edited live with sliders (one undo step per drag), switched to rainbow colors, randomized, or replayed.
+
 ### P1 — Next
 Highlighter, lasso select (move/delete), pixel eraser, rotate, copy/paste, shape fill, dark mode, SVG export, image paste.
 

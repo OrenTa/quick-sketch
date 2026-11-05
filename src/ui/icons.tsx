@@ -135,3 +135,28 @@ export const CopyAreaIcon = () => (
     <rect x="8" y="8" width="8" height="8" rx="1" />
   </Icon>
 )
+
+export const FlowerIcon = () => (
+  <Icon>
+    {[0, 72, 144, 216, 288].map((a) => (
+      <ellipse key={a} cx="12" cy="7" rx="2.6" ry="4.6" transform={`rotate(${a} 12 12)`} />
+    ))}
+    <circle cx="12" cy="12" r="1.6" />
+  </Icon>
+)
+
+export const DiceIcon = () => (
+  <Icon>
+    <rect x="4" y="4" width="16" height="16" rx="3" />
+    <circle cx="9" cy="9" r="0.6" fill="currentColor" />
+    <circle cx="15" cy="15" r="0.6" fill="currentColor" />
+    <circle cx="15" cy="9" r="0.6" fill="currentColor" />
+    <circle cx="9" cy="15" r="0.6" fill="currentColor" />
+  </Icon>
+)
+
+export const PlayIcon = () => (
+  <Icon>
+    <path d="M7 5v14l11-7z" />
+  </Icon>
+)

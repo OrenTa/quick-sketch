@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Engine, type TextEditState } from './engine/Engine'
 import { copyCanvasToClipboard, type CopyResult } from './engine/clipboard'
 import { downloadImage, renderToCanvas, type ImageFormat } from './engine/export'
+import { isTypingTarget } from './engine/keys'
 import type { Rect } from './engine/types'
 import { SketchManager, useSketchStore } from './storage/sketches'
 import { PALETTE, useAppStore } from './store'
+import { CurvePanel } from './ui/CurvePanel'
 import { Gallery } from './ui/Gallery'
 import { SketchBar } from './ui/SketchBar'
 import { UndoIcon } from './ui/icons'
@@ -23,6 +25,7 @@ export function App() {
   const canUndo = useAppStore((s) => s.canUndo)
   const canRedo = useAppStore((s) => s.canRedo)
   const zoom = useAppStore((s) => s.zoom)
+  const selectedCurve = useAppStore((s) => s.selectedCurve)
 
   useEffect(() => {
     let mgr: SketchManager | null = null
@@ -125,8 +128,7 @@ export function App() {
   // Tool, color, size and save shortcuts. Canvas shortcuts (undo, zoom, pan) live in the Engine.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target
-      if (t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return
+      if (isTypingTarget(e)) return
       const mod = e.metaKey || e.ctrlKey
       const s = useAppStore.getState()
 
@@ -187,7 +189,14 @@ export function App() {
         onCopy={copyImage}
         onCopyArea={copyArea}
         capturing={capturing}
+        onAddCurve={(family, params, rainbow, label) => {
+          engine?.addCurve(family, params, rainbow)
+          setToast(label)
+        }}
       />
+      {engine && selectedCurve && tool === 'select' && !galleryOpen && (
+        <CurvePanel engine={engine} curve={selectedCurve} />
+      )}
       {capturing && <div className="hint">Drag over the area to copy · Esc to cancel</div>}
       <div className="bar bar-bottom" onPointerDown={keepCanvasFocus}>
         <button title="Undo (⌘Z)" disabled={!canUndo} onClick={() => engine?.undo()}>

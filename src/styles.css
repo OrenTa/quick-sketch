@@ -422,3 +422,152 @@ body,
   pointer-events: none;
   white-space: nowrap;
 }
+
+/* ---- math curves menu ---- */
+.curves-menu {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  min-width: 0;
+  width: 352px;
+  padding: 10px;
+}
+.curves-title {
+  padding: 2px 4px 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.curves-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.bar .curve-tile,
+.menu .curve-tile {
+  height: auto !important;
+  min-width: 0;
+  padding: 6px 2px !important;
+  flex-direction: column;
+  gap: 4px;
+  justify-content: flex-start !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 10px;
+  font-size: 11px !important;
+  color: rgba(0, 0, 0, 0.75);
+  background: #fbfbfa;
+}
+.menu .curve-tile:hover {
+  border-color: rgba(25, 113, 194, 0.5) !important;
+  background: #fff;
+}
+.menu .curve-tile span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.surprise-icon {
+  width: 64px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--active-fg);
+}
+.surprise-icon svg {
+  width: 30px;
+  height: 30px;
+}
+
+/* ---- selected curve panel ---- */
+.curve-panel {
+  position: fixed;
+  top: 80px;
+  right: 16px;
+  width: 232px;
+  max-height: calc(100vh - 160px);
+  overflow-y: auto;
+  padding: 12px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--bar-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  font-size: 13px;
+}
+.curve-panel-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-weight: 600;
+}
+.curve-panel-blurb {
+  font-weight: 400;
+  font-size: 11px;
+  color: rgba(0, 0, 0, 0.5);
+  line-height: 1.35;
+}
+.curve-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.curve-slider-head {
+  display: flex;
+  justify-content: space-between;
+  color: rgba(0, 0, 0, 0.75);
+}
+.curve-slider output {
+  font-variant-numeric: tabular-nums;
+  color: var(--active-fg);
+}
+.curve-slider input[type='range'] {
+  width: 100%;
+  accent-color: var(--active-fg);
+  margin: 0;
+}
+.curve-rainbow {
+  padding: 2px 0 0 !important;
+  margin: 0 !important;
+  border-top: none !important;
+}
+.curve-panel-actions {
+  display: flex;
+  gap: 6px;
+}
+.curve-panel-actions button {
+  flex: 1;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fbfbfa;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.curve-panel-actions button:hover {
+  background: var(--hover);
+}
+.curve-panel-actions svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Nothing on this page is meant to be text-selected except inputs (⌘A selects drawings, not text). */
+body {
+  user-select: none;
+  -webkit-user-select: none;
+}
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}

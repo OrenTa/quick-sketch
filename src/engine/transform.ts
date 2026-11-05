@@ -40,6 +40,14 @@ export function transformItem<T extends SceneItem>(item: T, m: Affine): T {
       const [x2, y2] = applyAffine(m, item.x2, item.y2)
       return { ...item, x1, y1, x2, y2 }
     }
+    case 'curve':
+      return {
+        ...item,
+        cx: item.cx * m.sx + m.tx,
+        cy: item.cy * m.sy + m.ty,
+        rx: item.rx * Math.abs(m.sx),
+        ry: item.ry * Math.abs(m.sy),
+      }
     case 'text': {
       const k = Math.abs(m.sy)
       const [x, y] = applyAffine(m, item.x, item.y)

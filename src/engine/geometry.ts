@@ -1,4 +1,5 @@
-import type { Rect, SceneItem, ShapeItem } from './types'
+import { curveGeometry, curveLineWidth } from './curves'
+import type { CurveItem, Rect, SceneItem, ShapeItem } from './types'
 
 type Vec = [number, number]
 type Segment = [ax: number, ay: number, bx: number, by: number]
@@ -62,6 +63,16 @@ export function itemBounds(item: SceneItem): Rect {
   if (item.type === 'text') {
     return { minX: item.x, minY: item.y, maxX: item.x + item.width, maxY: item.y + item.height }
   }
+  if (item.type === 'curve') {
+    const b = curveGeometry(item.family, item.params).bounds
+    const pad = curveLineWidth(item)
+    return {
+      minX: item.cx + b.minX * item.rx - pad,
+      minY: item.cy + b.minY * item.ry - pad,
+      maxX: item.cx + b.maxX * item.rx + pad,
+      maxY: item.cy + b.maxY * item.ry + pad,
+    }
+  }
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
@@ -122,6 +133,7 @@ export function itemHitTest(item: SceneItem, x: number, y: number, r: number): b
   if (item.type === 'text') {
     return x >= item.x - r && x <= item.x + item.width + r && y >= item.y - r && y <= item.y + item.height + r
   }
+  if (item.type === 'curve') return curveHitTest(item, x, y, r)
   const reach = item.size / 2 + r
   const reachSq = reach * reach
   if (item.type === 'shape') {
@@ -131,6 +143,26 @@ export function itemHitTest(item: SceneItem, x: number, y: number, r: number): b
   if (pts.length === 1) return distToSegmentSq(x, y, pts[0][0], pts[0][1], pts[0][0], pts[0][1]) <= reachSq
   for (let i = 1; i < pts.length; i++) {
     if (distToSegmentSq(x, y, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]) <= reachSq) return true
+  }
+  return false
+}
+
+function curveHitTest(item: CurveItem, x: number, y: number, r: number): boolean {
+  const reach = curveLineWidth(item) / 2 + r
+  const reachSq = reach * reach
+  const pts = curveGeometry(item.family, item.params).points
+  let prevX = NaN
+  let prevY = NaN
+  for (const [nx, ny] of pts) {
+    if (Number.isNaN(nx)) {
+      prevX = NaN
+      continue
+    }
+    const wx = item.cx + nx * item.rx
+    const wy = item.cy + ny * item.ry
+    if (!Number.isNaN(prevX) && distToSegmentSq(x, y, prevX, prevY, wx, wy) <= reachSq) return true
+    prevX = wx
+    prevY = wy
   }
   return false
 }
@@ -168,6 +200,8 @@ export function rectFromPoints(ax: number, ay: number, bx: number, by: number): 
  * or anywhere inside a rectangle, ellipse or text box. Easier to grab than outline-only.
  */
 export function itemSelectHit(item: SceneItem, x: number, y: number, r: number): boolean {
+  // Lacy curves are hard to hit on the line: anywhere inside their box counts.
+  if (item.type === 'curve') return pointInRect(x, y, itemBounds(item))
   if (itemHitTest(item, x, y, r)) return true
   if (item.type !== 'shape') return false
   const { x1, y1, x2, y2 } = item

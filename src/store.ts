@@ -23,6 +23,9 @@ interface AppState extends EngineState {
   tool: Tool
   color: string
   size: number
+  /** Draw new curves in rainbow colors. */
+  curveRainbow: boolean
+  setCurveRainbow(v: boolean): void
   /** PNG export option; remembered for the ⌘S shortcut. */
   exportTransparent: boolean
   setExportTransparent(v: boolean): void
@@ -43,6 +46,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
   canRedo: false,
   zoom: 1,
   selectionCount: 0,
+  selectedCurve: null,
+  curveRainbow: false,
+  setCurveRainbow: (curveRainbow) => set({ curveRainbow }),
   exportTransparent: false,
   setExportTransparent: (exportTransparent) => set({ exportTransparent }),
   setTool: (tool) => set({ tool }),

@@ -1,8 +1,8 @@
 import { visibleWorldRect } from './camera'
-import { buildItemPath, drawItem } from './draw'
+import { buildItemGeometry, drawCurveProgress, drawItem, type Geometry } from './draw'
 import { itemBounds, rectsIntersect } from './geometry'
 import type { Affine } from './transform'
-import type { Camera, Rect, SceneItem } from './types'
+import type { Camera, CurveItem, Rect, SceneItem } from './types'
 
 const BACKGROUND = '#fbfbfa'
 const GRID_DOT = '#d6d5d0'
@@ -10,7 +10,7 @@ const GRID_STEP = 24 // world units
 const MIN_GRID_SCREEN_STEP = 12 // CSS px; coarsen the grid when zoomed out
 
 interface CachedItem {
-  path: Path2D | null
+  path: Geometry
   bounds: Rect
 }
 
@@ -28,6 +28,8 @@ export interface OverlayOptions {
   marquee?: Rect | null
   /** Eraser outline in screen CSS px. */
   eraser?: { x: number; y: number; r: number } | null
+  /** A curve "drawing itself": shown up to `progress` (0–1) with a glowing pen tip. */
+  reveal?: { item: CurveItem; progress: number } | null
   /** Copy-area mode: dims everything except `rect` (screen CSS px; null = nothing chosen yet). */
   capture?: { rect: Rect | null } | null
 }
@@ -109,7 +111,12 @@ export class Renderer {
     }
     if (o.draft) {
       this.applyCamera(ctx, cam)
-      drawItem(ctx, o.draft, buildItemPath(o.draft, false))
+      drawItem(ctx, o.draft, buildItemGeometry(o.draft, false))
+    }
+    if (o.reveal) {
+      this.applyCamera(ctx, cam)
+      const { tip, color } = drawCurveProgress(ctx, o.reveal.item, o.reveal.progress)
+      if (tip) this.drawPenTip(ctx, cam, tip, color)
     }
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
     if (o.selection) this.drawSelection(ctx, o.selection.rect, o.selection.handles)
@@ -146,6 +153,22 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)'
       ctx.stroke()
     }
+  }
+
+  private drawPenTip(ctx: CanvasRenderingContext2D, cam: Camera, [wx, wy]: [number, number], color: string): void {
+    const x = wx * cam.zoom + cam.x
+    const y = wy * cam.zoom + cam.y
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, 14)
+    glow.addColorStop(0, 'rgba(255, 255, 255, 0.95)')
+    glow.addColorStop(0.3, color)
+    glow.addColorStop(1, 'rgba(255, 255, 255, 0)')
+    ctx.globalAlpha = 0.85
+    ctx.fillStyle = glow
+    ctx.beginPath()
+    ctx.arc(x, y, 14, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.globalAlpha = 1
   }
 
   private drawSelection(ctx: CanvasRenderingContext2D, r: Rect, handles: boolean): void {
@@ -192,7 +215,7 @@ export class Renderer {
   private entry(item: SceneItem): CachedItem {
     let e = this.cache.get(item)
     if (!e) {
-      e = { path: buildItemPath(item), bounds: itemBounds(item) }
+      e = { path: buildItemGeometry(item), bounds: itemBounds(item) }
       this.cache.set(item, e)
     }
     return e

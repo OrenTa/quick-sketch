@@ -39,7 +39,27 @@ export interface TextItem extends ItemBase {
   height: number
 }
 
-export type SceneItem = StrokeItem | ShapeItem | TextItem
+export type CurveFamily = 'rose' | 'spiro' | 'lissajous' | 'butterfly' | 'harmonograph' | 'heart' | 'maurer'
+
+/**
+ * A generated math curve. Stores the recipe (family + params), not points, so it stays
+ * small and editable. The normalized drawing ([-1, 1] on its longer side) is placed at
+ * center (cx, cy) and stretched by half-extents (rx, ry).
+ */
+export interface CurveItem extends ItemBase {
+  type: 'curve'
+  family: CurveFamily
+  params: Record<string, number>
+  rainbow: boolean
+  /** Brush size; the rendered line is half of this (see curveLineWidth). */
+  size: number
+  cx: number
+  cy: number
+  rx: number
+  ry: number
+}
+
+export type SceneItem = StrokeItem | ShapeItem | TextItem | CurveItem
 
 export type Tool = 'select' | 'pen' | ShapeKind | 'text' | 'eraser'
 

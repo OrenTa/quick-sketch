@@ -1,5 +1,6 @@
 import { newId } from './id'
 import { fitRect, screenToWorld, worldToScreen, zoomAt } from './camera'
+import { CURVES, curveGeometry, type CurveParams } from './curves'
 import { LINE_HEIGHT, fontSizeFor, measureText } from './draw'
 import {
   constrainShapeEnd,
@@ -12,12 +13,15 @@ import {
   rectsIntersect,
   unionRects,
 } from './geometry'
+import { isTypingTarget } from './keys'
 import { HANDLE_SIZE, Renderer } from './renderer'
 import { Scene } from './scene'
 import { IDENTITY, isIdentity, scaleAbout, transformItem, translation, type Affine } from './transform'
 import {
   isShapeTool,
   type Camera,
+  type CurveFamily,
+  type CurveItem,
   type Rect,
   type SceneItem,
   type ShapeItem,
@@ -31,6 +35,8 @@ export interface EngineState {
   canRedo: boolean
   zoom: number
   selectionCount: number
+  /** The selected item when exactly one curve is selected (drives the curve settings panel). */
+  selectedCurve: CurveItem | null
 }
 
 /** Where and how the UI should show the text-editing overlay. */
@@ -82,6 +88,8 @@ const SELECT_SLOP_PX = 6
 /** Visual gap between items and the selection outline, in CSS px. */
 const SELECTION_PAD_PX = 6
 const MIN_SCALE = 0.05
+/** New curves fill this fraction of the shorter viewport side. */
+const CURVE_VIEW_FRACTION = 0.62
 const DUPLICATE_OFFSET_PX = 16
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se'
@@ -119,6 +127,8 @@ export class Engine {
   private editing: { item: TextItem; isNew: boolean } | null = null
   private selected = new Set<string>()
   private selecting: SelectGesture | null = null
+  /** A curve currently "drawing itself". It is already in the scene; this only animates it. */
+  private reveal: { item: CurveItem; start: number; duration: number } | null = null
   private capture: {
     onDone: (area: Rect | null) => void
     drag: { pointerId: number; start: [number, number]; end: [number, number] } | null
@@ -140,6 +150,8 @@ export class Engine {
   ) {
     this.renderer = new Renderer(canvas)
     this.scene.onChange = () => {
+      // Stop animating a curve that was undone, edited or erased.
+      if (this.reveal && !this.scene.getItems().includes(this.reveal.item)) this.reveal = null
       // Undo/redo/erase can remove selected items; drop ids that no longer exist.
       if (this.selected.size > 0) {
         const alive = new Set(this.scene.getItems().map((i) => i.id))
@@ -188,6 +200,76 @@ export class Engine {
     this.tool = tool
     if (tool !== 'select') this.setSelection([])
     this.updateCursor()
+  }
+
+  // ---- math curves -------------------------------------------------------------
+
+  /** Add a curve in the middle of the view, select it, and animate it drawing itself. */
+  addCurve(family: CurveFamily, params: CurveParams, rainbow: boolean): void {
+    this.finishReveal()
+    if (this.busy) return
+    const { color, size } = this.hooks.getBrush()
+    const [cx, cy] = screenToWorld(this.camera, this.width / 2, this.height / 2)
+    const half = (Math.min(this.width, this.height) * CURVE_VIEW_FRACTION) / 2 / this.camera.zoom
+    const item: CurveItem = { id: newId(), type: 'curve', family, params, rainbow, color, size, cx, cy, rx: half, ry: half }
+    this.scene.addItem(item)
+    this.hooks.onRequestTool('select')
+    this.tool = 'select'
+    this.setSelection([item.id])
+    this.updateCursor()
+    this.startReveal(item)
+  }
+
+  /**
+   * Change a curve's recipe. Pass the same `coalesceKey` for a continuous gesture
+   * (one slider drag) so it becomes a single undo step.
+   */
+  updateCurve(
+    id: string,
+    patch: { params?: CurveParams; rainbow?: boolean },
+    coalesceKey?: string,
+  ): CurveItem | null {
+    const item = this.scene.getItems().find((i) => i.id === id)
+    if (item?.type !== 'curve') return null
+    this.finishReveal()
+    const next: CurveItem = {
+      ...item,
+      ...(patch.rainbow !== undefined && { rainbow: patch.rainbow }),
+      params: patch.params ? { ...item.params, ...patch.params } : item.params,
+    }
+    this.scene.updateItems([next], { coalesceKey })
+    return next
+  }
+
+  /** New random settings for the curve, then watch it draw again. */
+  randomizeCurve(id: string): void {
+    const item = this.scene.getItems().find((i) => i.id === id)
+    if (item?.type !== 'curve') return
+    const next = this.updateCurve(id, { params: CURVES[item.family].random() })
+    if (next) this.startReveal(next)
+  }
+
+  /** Animate an existing curve drawing itself again. */
+  replayCurve(id: string): void {
+    const item = this.scene.getItems().find((i) => i.id === id)
+    if (item?.type === 'curve') this.startReveal(item)
+  }
+
+  private startReveal(item: CurveItem): void {
+    const n = curveGeometry(item.family, item.params).points.length
+    // Longer curves get a little more time, within 1.4–3.5 s.
+    const duration = Math.min(3500, Math.max(1400, 900 + n * 0.3))
+    this.reveal = { item, start: performance.now(), duration }
+    this.committedDirty = true
+    this.requestRender()
+  }
+
+  /** Jump to the end of a running animation (any interaction does this). */
+  private finishReveal(): void {
+    if (!this.reveal) return
+    this.reveal = null
+    this.committedDirty = true
+    this.requestRender()
   }
 
   /** Items currently selected, bottom to top. */
@@ -328,6 +410,7 @@ export class Engine {
   }
 
   private onPointerDown = (e: PointerEvent) => {
+    this.finishReveal()
     if (this.draft || this.erasing || this.selecting || this.panning) return
     const [sx, sy] = this.local(e)
 
@@ -784,7 +867,8 @@ export class Engine {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (this.inputSuspended || isEditableTarget(e.target)) return
+    if (this.inputSuspended || isTypingTarget(e)) return
+    if (!['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) this.finishReveal()
     const mod = e.metaKey || e.ctrlKey
     const key = e.key.toLowerCase()
 
@@ -907,16 +991,25 @@ export class Engine {
   }
 
   private renderNow(): void {
+    let revealProgress: number | null = null
+    if (this.reveal) {
+      const t = (performance.now() - this.reveal.start) / this.reveal.duration
+      if (t >= 1) {
+        this.reveal = null
+        this.committedDirty = true // the finished curve joins the committed layer
+      } else {
+        revealProgress = 0.5 - Math.cos(Math.PI * t) / 2 // ease in and out, like a hand
+      }
+    }
     if (this.committedDirty) {
       const g = this.selecting
-      const transforming = g && g.kind !== 'marquee'
+      const hidden = new Set<string>()
+      if (this.editing) hidden.add(this.editing.item.id)
+      if (g && g.kind !== 'marquee') for (const i of g.items) hidden.add(i.id)
+      if (this.reveal) hidden.add(this.reveal.item.id) // drawn progressively on top instead
       this.renderer.renderCommitted(this.scene.getItems(), this.camera, {
         faded: this.erasing?.ids,
-        hidden: this.editing
-          ? new Set([this.editing.item.id])
-          : transforming
-            ? new Set(g.items.map((i) => i.id))
-            : undefined,
+        hidden,
       })
       this.committedDirty = false
     }
@@ -937,7 +1030,9 @@ export class Engine {
       marquee,
       eraser: showEraser && !this.capture ? { x: this.hover![0], y: this.hover![1], r: ERASER_RADIUS_PX } : null,
       capture: this.capture ? { rect: this.captureScreenRect() } : null,
+      reveal: revealProgress !== null ? { item: this.reveal!.item, progress: revealProgress } : null,
     })
+    if (revealProgress !== null) this.requestRender() // next animation frame
   }
 
   private captureScreenRect(): Rect | null {
@@ -954,7 +1049,15 @@ export class Engine {
       canRedo: this.scene.canRedo,
       zoom: this.camera.zoom,
       selectionCount: this.selected.size,
+      selectedCurve: this.selectedCurve(),
     })
+  }
+
+  private selectedCurve(): CurveItem | null {
+    if (this.selected.size !== 1) return null
+    const [id] = this.selected
+    const item = this.scene.getItems().find((i) => i.id === id)
+    return item?.type === 'curve' ? item : null
   }
 
   private emitTextEdit(): void {
@@ -1008,9 +1111,4 @@ export class Engine {
     target.addEventListener(type, fn, options)
     this.disposers.push(() => target.removeEventListener(type, fn, options))
   }
-}
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
 }

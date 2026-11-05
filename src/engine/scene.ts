@@ -7,7 +7,7 @@ import type { SceneItem } from './types'
 export type Command =
   | { kind: 'add'; items: SceneItem[] }
   | { kind: 'remove'; entries: { item: SceneItem; index: number }[] }
-  | { kind: 'update'; before: SceneItem[]; after: SceneItem[] }
+  | { kind: 'update'; before: SceneItem[]; after: SceneItem[]; key?: string }
 
 /**
  * The document model: an ordered list of items (bottom → top) plus undo/redo history.
@@ -45,8 +45,12 @@ export class Scene {
     this.updateItems([after])
   }
 
-  /** Replace several items by id as one undo step. Unknown ids are ignored. */
-  updateItems(afters: SceneItem[]): void {
+  /**
+   * Replace several items by id as one undo step. Unknown ids are ignored.
+   * Consecutive updates with the same `coalesceKey` (e.g. one slider drag) merge into a
+   * single undo step that returns to the state before the first of them.
+   */
+  updateItems(afters: SceneItem[], opts: { coalesceKey?: string } = {}): void {
     const current = new Map(this.items.map((i) => [i.id, i]))
     const before: SceneItem[] = []
     const after: SceneItem[] = []
@@ -57,7 +61,23 @@ export class Scene {
         after.push(a)
       }
     }
-    if (after.length > 0) this.execute({ kind: 'update', before, after })
+    if (after.length === 0) return
+
+    const top = this.undoStack[this.undoStack.length - 1]
+    if (
+      opts.coalesceKey &&
+      top?.kind === 'update' &&
+      top.key === opts.coalesceKey &&
+      this.redoStack.length === 0 &&
+      top.after.length === after.length &&
+      top.after.every((item, i) => item.id === after[i].id)
+    ) {
+      top.after = after
+      this.replace(after)
+      this.changed()
+      return
+    }
+    this.execute({ kind: 'update', before, after, key: opts.coalesceKey })
   }
 
   removeItems(ids: Iterable<string>): void {

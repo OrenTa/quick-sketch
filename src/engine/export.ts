@@ -1,4 +1,4 @@
-import { buildItemPath, drawItem } from './draw'
+import { buildItemGeometry, drawItem } from './draw'
 import { itemBounds, rectsIntersect, unionRects } from './geometry'
 import type { Rect, SceneItem } from './types'
 
@@ -50,7 +50,7 @@ export function renderToCanvas(items: readonly SceneItem[], opts: ExportOptions)
     ctx.fillRect(0, 0, canvas.width, canvas.height)
   }
   ctx.setTransform(scale, 0, 0, scale, (padding - bounds.minX) * scale, (padding - bounds.minY) * scale)
-  for (const item of items) drawItem(ctx, item, buildItemPath(item))
+  for (const item of items) drawItem(ctx, item, buildItemGeometry(item))
   return canvas
 }
 
