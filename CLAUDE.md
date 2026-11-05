@@ -1,0 +1,97 @@
+# Quick Sketch — project memory
+
+Local, offline sketching app: infinite canvas for quick sketches with a mouse or Mac trackpad.
+Runs in the browser (Vite + React + TypeScript, Canvas 2D) and as a macOS desktop app (Tauri v2).
+Product spec: `SPEC.md`. User-facing docs and controls: `README.md`.
+
+_Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working state._
+
+## Working features (all verified in a real browser)
+- **Drawing:** pen (perfect-freehand, pressure simulated from speed), line, arrow, rectangle, ellipse
+  (⇧ constrains), multi-line text, whole-stroke eraser, 8 colors + custom, S/M/L sizes.
+- **Canvas:** infinite, two-finger pan, pinch / ⌘-scroll zoom (10–800%), fit to content (⇧1), dot grid.
+- **Select tool (V):** click / ⇧-click / box-select, move, corner-resize, restyle selection,
+  duplicate (⌘D), delete, arrow-key nudge, double-click text to edit. ⌘A selects all.
+- **Undo/redo:** unlimited per session, one step per gesture.
+- **Persistence:** autosave to IndexedDB (~0.4 s after a change), last sketch + view restored on launch,
+  gallery (⌘O) with thumbnails, new/open/rename/delete; empty "Untitled N" sketches auto-removed.
+- **Export:** PNG / JPG (⌘S / ⌘⇧S, named after the sketch), ⌘C copies selection or whole drawing,
+  ⇧C copies a dragged area exactly. Copies always have a white background.
+- **Math curves (✿ menu):** rose, spirograph, Lissajous, butterfly, harmonograph, heart, Maurer rose,
+  Surprise me. Curves draw themselves (animated pen with glowing tip), then a side panel edits the
+  recipe live with sliders, 🌈 rainbow, randomize, replay. Synthesized pencil sound while drawing
+  (toggle in the ✿ menu).
+- **Desktop app:** `Quick Sketch.app` (~10 MB, arm64, ad-hoc signed) + `.dmg`.
+
+## Commands
+```sh
+npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
+npm test               # vitest unit tests (59: scene/undo, camera, geometry, transforms, curves, storage)
+npm run build          # typecheck + production build
+npm run desktop        # desktop branch only: Tauri dev window
+npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}
+```
+Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `cargo` isn't found.
+
+## Branches
+- `main` — the web app; **build every feature here first**.
+- `desktop-app` — `main` + the Tauri shell (`src-tauri/`). After a feature lands on `main`:
+  `git checkout desktop-app && git merge main && npm run desktop:build`.
+
+## Architecture
+- `src/engine/` — framework-free drawing engine (no React):
+  - `Engine.ts` — input (pointer/wheel/gesture/keys), camera, tools, selection, text editing,
+    copy-area mode, curve reveal animation, render scheduling. Talks to the UI only through `EngineHooks`.
+  - `scene.ts` — ordered `SceneItem[]` + command-based undo (`add` / `remove` / `update`);
+    `updateItems(..., { coalesceKey })` merges a continuous gesture (slider drag) into one undo step.
+  - `types.ts` — items: `stroke`, `shape`, `text`, `curve`. **Items are immutable**: updates replace
+    the object, so the renderer caches geometry in a `WeakMap` keyed by item.
+  - `renderer.ts` — two layers: offscreen committed layer (redrawn only on scene/camera change) +
+    visible canvas (blit + in-progress draft, move preview, selection, marquee, eraser, reveal).
+  - `draw.ts` (paths + drawing per item type), `geometry.ts` (bounds, hit tests), `transform.ts`
+    (move/scale), `camera.ts`, `curves.ts` (curve families, presets, normalization, memo cache),
+    `export.ts` (PNG/JPG/region rendering), `clipboard.ts`, `keys.ts`, `id.ts`.
+- `src/storage/` — `db.ts` (IndexedDB via `idb`: `sketches` + lightweight `summaries` stores),
+  `sketches.ts` (`SketchManager`: debounced autosave, thumbnails, open/new/rename/delete).
+- `src/audio/pencil.ts` — Web Audio pencil synth (band-passed noise + crackle, driven by pen speed).
+- `src/ui/` + `src/App.tsx` — React shell (toolbars, menus, gallery, curve panel); `src/store.ts` — Zustand UI state.
+- `src-tauri/` (desktop branch) — Rust shell, `tauri.conf.json` (id `com.quicksketch.desktop`), icons
+  (source: `app-icon.png`, regenerate with `npx tauri icon src-tauri/app-icon.png`, then delete the
+  android/ios/Square* outputs).
+
+## Decisions & conventions
+- Vector/object model (not pixels): everything is selectable, crisp at any zoom, cheap undo.
+- Curves store their **recipe** (family + params) and a placement box (cx, cy, rx, ry), not points.
+- New features should keep: one undo step per user gesture; no network calls; works offline.
+- Keyboard shortcuts are ignored only while typing in text fields (`isTypingTarget`); checkboxes
+  and buttons must not swallow shortcuts; sliders keep only their arrow keys.
+- Use `newId()` instead of `crypto.randomUUID()` (the latter needs a secure context).
+
+## Gotchas learned the hard way
+- **IndexedDB is per origin:** sketches live at `localhost:5173` in that one browser. Vite is pinned
+  with `strictPort` so the port never silently changes. The desktop app has its own separate storage
+  (`~/Library/WebKit/com.quicksketch.desktop/`).
+- Save the drawing **before** generating its thumbnail — PNG encoding can take ~1 s, and a reload in
+  between used to lose the drawing. Missing thumbnails are backfilled when a sketch is opened.
+- React StrictMode mounts twice in dev: `SketchManager.dispose()` guards against double init.
+- `src-tauri/target/` and `src-tauri/gen/` must never be committed (ignored in the root `.gitignore`).
+- Chrome reserves ⌘⇧C (DevTools), so "copy area" is ⇧C.
+- Tauri bundle identifier must not end in `.app`. Rust 2024 edition requires `unsafe extern "C"`.
+
+## How to verify changes
+- `npm test` + `npx tsc` for logic.
+- For UI, drive the real app with `playwright-core` using the installed Chrome (`channel: 'chrome'`),
+  from a scratch folder (not the repo), against `npx vite --port 5199 --strictPort`; take screenshots
+  and inspect them. Clipboard: grant `clipboard-read/write` and read the image back. Audio: tap
+  `AudioDestinationNode` with an `AnalyserNode` and measure RMS.
+- The desktop window can't be screenshotted from the terminal (no Screen Recording permission);
+  verify it via its stored data in `~/Library/WebKit/com.quicksketch.desktop/`.
+
+## Working with this user
+- Prefers simple explanations and **one clear question at a time** (long multi-option messages lost them).
+- When they say "think first" / "don't start development", propose a design and wait for "go".
+
+## Ideas backlog (not built)
+Universal (Intel + Apple Silicon) desktop build; global-hotkey popup window + menu-bar icon;
+highlighter; image paste; SVG export; shape auto-correct; time-lapse replay (points store timestamps);
+iPad-as-tablet; rotation; dark mode; real Force Touch pressure in WebKit.
