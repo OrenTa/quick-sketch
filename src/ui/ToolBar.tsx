@@ -25,7 +25,7 @@ interface Props {
   onExport(format: 'png' | 'jpeg', transparent: boolean): void
   /** Apply a picked color/size to the current selection (if any). */
   onStyle(change: StyleChange): void
-  onCopy(): void
+  onCopy(): void | Promise<void>
   onCopyArea(): void
   capturing: boolean
   onAddCurve(family: CurveFamily, params: CurveParams, rainbow: boolean, label: string): void

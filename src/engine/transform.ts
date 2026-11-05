@@ -48,6 +48,11 @@ export function transformItem<T extends SceneItem>(item: T, m: Affine): T {
         rx: item.rx * Math.abs(m.sx),
         ry: item.ry * Math.abs(m.sy),
       }
+    case 'image': {
+      const [x1, y1] = applyAffine(m, item.x, item.y)
+      const [x2, y2] = applyAffine(m, item.x + item.width, item.y + item.height)
+      return { ...item, x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) }
+    }
     case 'text': {
       const k = Math.abs(m.sy)
       const [x, y] = applyAffine(m, item.x, item.y)

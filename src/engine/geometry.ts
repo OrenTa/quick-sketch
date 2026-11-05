@@ -60,7 +60,7 @@ export function shapeSegments(item: ShapeItem): Segment[] {
 
 /** Conservative world-space bounds of an item. */
 export function itemBounds(item: SceneItem): Rect {
-  if (item.type === 'text') {
+  if (item.type === 'text' || item.type === 'image') {
     return { minX: item.x, minY: item.y, maxX: item.x + item.width, maxY: item.y + item.height }
   }
   if (item.type === 'curve') {
@@ -127,10 +127,10 @@ function distToSegmentSq(px: number, py: number, ax: number, ay: number, bx: num
 
 /**
  * True if a circle of radius `r` at (x, y) touches the item: a stroke's or shape's
- * visible line (shapes are outlines, so their interior doesn't count), or a text box.
+ * visible line (shapes are outlines, so their interior doesn't count), or a text/image box.
  */
 export function itemHitTest(item: SceneItem, x: number, y: number, r: number): boolean {
-  if (item.type === 'text') {
+  if (item.type === 'text' || item.type === 'image') {
     return x >= item.x - r && x <= item.x + item.width + r && y >= item.y - r && y <= item.y + item.height + r
   }
   if (item.type === 'curve') return curveHitTest(item, x, y, r)

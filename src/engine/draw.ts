@@ -1,5 +1,6 @@
 import { curveGeometry, curveLineWidth, rainbowColor, type Pt } from './curves'
 import { arrowHead } from './geometry'
+import { imageRegistry } from './images'
 import { buildStrokePath } from './strokePath'
 import type { CurveItem, SceneItem, ShapeItem } from './types'
 
@@ -159,6 +160,7 @@ export function buildItemGeometry(item: SceneItem, complete = true): Geometry {
     case 'curve':
       return buildCurveGeometry(item)
     case 'text':
+    case 'image':
       return null
   }
 }
@@ -189,6 +191,22 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: SceneItem, geom: G
         }
       }
       break
+    case 'image': {
+      const bitmap = imageRegistry.get(item.assetId)
+      if (bitmap) {
+        ctx.imageSmoothingEnabled = true
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(bitmap, item.x, item.y, item.width, item.height)
+      } else {
+        // Still loading (or missing): a light placeholder box in its place.
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.05)'
+        ctx.fillRect(item.x, item.y, item.width, item.height)
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.15)'
+        ctx.lineWidth = 1
+        ctx.strokeRect(item.x, item.y, item.width, item.height)
+      }
+      break
+    }
     case 'text': {
       ctx.fillStyle = item.color
       ctx.font = cssFont(item.fontSize)

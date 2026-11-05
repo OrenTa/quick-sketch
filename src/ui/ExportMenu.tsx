@@ -4,7 +4,7 @@ import { DownloadIcon } from './icons'
 
 interface Props {
   onExport(format: 'png' | 'jpeg', transparent: boolean): void
-  onCopy(): void
+  onCopy(): void | Promise<void>
 }
 
 export function ExportMenu({ onExport, onCopy }: Props) {

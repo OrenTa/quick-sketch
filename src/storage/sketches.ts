@@ -2,9 +2,12 @@ import { newId } from '../engine/id'
 import { create } from 'zustand'
 import type { Engine } from '../engine/Engine'
 import { canvasToBlob, renderToCanvas } from '../engine/export'
+import { ensureImagesLoaded, imageRegistry } from '../engine/images'
 import type { SceneItem } from '../engine/types'
 import {
   FORMAT_VERSION,
+  collectUnusedAssets,
+  loadAsset,
   deleteSketch,
   isDefaultName,
   listSketches,
@@ -61,6 +64,7 @@ function writeLastOpen(id: string): void {
 }
 
 async function makeThumbnail(items: readonly SceneItem[]): Promise<Blob | null> {
+  await ensureImagesLoaded(items)
   const canvas = renderToCanvas(items, { format: 'png', scale: 1, padding: 16, maxSide: THUMB_MAX_SIDE })
   return canvas ? canvasToBlob(canvas, 'png') : null
 }
@@ -84,7 +88,9 @@ export class SketchManager {
   /** Saves run strictly one after another. */
   private chain: Promise<void> = Promise.resolve()
 
-  constructor(private engine: Engine) {}
+  constructor(private engine: Engine) {
+    imageRegistry.loader = async (id) => (await loadAsset(id))?.blob
+  }
 
   private get state() {
     return useSketchStore.getState()
@@ -92,6 +98,8 @@ export class SketchManager {
 
   /** Open the last sketch (or the most recent, or a fresh one). */
   async init(): Promise<void> {
+    // Nothing has been edited yet, so no undo history can need a deleted picture: safe to clean up.
+    await collectUnusedAssets().catch((err: unknown) => console.error('Image cleanup failed', err))
     const summaries = await listSketches()
     if (this.disposed) return
     useSketchStore.setState({ summaries })

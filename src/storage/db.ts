@@ -15,6 +15,15 @@ export interface SketchDoc {
   camera?: Camera
 }
 
+/** Pixel data for an image item, stored once per unique image (id = content hash). */
+export interface ImageAsset {
+  id: string
+  blob: Blob
+  width: number
+  height: number
+  createdAt: number
+}
+
 /** Lightweight record for the gallery, so listing never loads full drawings. */
 export interface SketchSummary {
   id: string
@@ -28,16 +37,25 @@ export interface SketchSummary {
 interface Schema extends DBSchema {
   sketches: { key: string; value: SketchDoc }
   summaries: { key: string; value: SketchSummary; indexes: { updatedAt: number } }
+  assets: { key: string; value: ImageAsset }
 }
 
-const DB_NAME = 'quick-sketch'
+export const DB_NAME = 'quick-sketch'
+/** v1: sketches + summaries. v2: image assets. */
+const DB_VERSION = 2
 let dbPromise: Promise<IDBPDatabase<Schema>> | null = null
 
 function db(): Promise<IDBPDatabase<Schema>> {
-  dbPromise ??= openDB<Schema>(DB_NAME, 1, {
-    upgrade(d) {
-      d.createObjectStore('sketches', { keyPath: 'id' })
-      d.createObjectStore('summaries', { keyPath: 'id' }).createIndex('updatedAt', 'updatedAt')
+  dbPromise ??= openDB<Schema>(DB_NAME, DB_VERSION, {
+    // Upgrades run in order from the user's current version; existing sketches are untouched.
+    upgrade(d, oldVersion) {
+      if (oldVersion < 1) {
+        d.createObjectStore('sketches', { keyPath: 'id' })
+        d.createObjectStore('summaries', { keyPath: 'id' }).createIndex('updatedAt', 'updatedAt')
+      }
+      if (oldVersion < 2) {
+        d.createObjectStore('assets', { keyPath: 'id' })
+      }
     },
   })
   return dbPromise
@@ -95,6 +113,44 @@ export async function renameSketch(id: string, name: string): Promise<void> {
 export async function deleteSketch(id: string): Promise<void> {
   const tx = (await db()).transaction(['sketches', 'summaries'], 'readwrite')
   await Promise.all([tx.objectStore('sketches').delete(id), tx.objectStore('summaries').delete(id), tx.done])
+}
+
+export async function saveAsset(asset: ImageAsset): Promise<void> {
+  const d = await db()
+  // Same content → same id: storing it again is a no-op.
+  if (await d.getKey('assets', asset.id)) return
+  await d.put('assets', asset)
+}
+
+export async function loadAsset(id: string): Promise<ImageAsset | undefined> {
+  return (await db()).get('assets', id)
+}
+
+/** Asset ids referenced by image items in these sketch documents. */
+export function referencedAssetIds(docs: Iterable<Pick<SketchDoc, 'items'>>): Set<string> {
+  const ids = new Set<string>()
+  for (const doc of docs) for (const item of doc.items) if (item.type === 'image') ids.add(item.assetId)
+  return ids
+}
+
+/**
+ * Delete images no sketch uses any more. Only safe when no undo history could bring a
+ * deleted image back — so it runs at startup, before anything has been edited.
+ * Returns how many were removed.
+ */
+export async function collectUnusedAssets(): Promise<number> {
+  const d = await db()
+  const used = referencedAssetIds(await d.getAll('sketches'))
+  const tx = d.transaction('assets', 'readwrite')
+  let removed = 0
+  for (const id of await tx.store.getAllKeys()) {
+    if (!used.has(id)) {
+      await tx.store.delete(id)
+      removed++
+    }
+  }
+  await tx.done
+  return removed
 }
 
 const UNTITLED = /^Untitled (\d+)$/

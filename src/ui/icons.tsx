@@ -160,3 +160,24 @@ export const PlayIcon = () => (
     <path d="M7 5v14l11-7z" />
   </Icon>
 )
+
+export const FrontIcon = () => (
+  <Icon>
+    <rect x="8" y="8" width="12" height="12" rx="2" fill="currentColor" fillOpacity="0.25" />
+    <path d="M4 16V6a2 2 0 0 1 2-2h10" />
+  </Icon>
+)
+
+export const BackIcon = () => (
+  <Icon>
+    <rect x="4" y="4" width="12" height="12" rx="2" fill="currentColor" fillOpacity="0.25" />
+    <path d="M20 8v10a2 2 0 0 1-2 2H8" />
+  </Icon>
+)
+
+export const DuplicateIcon = () => (
+  <Icon>
+    <rect x="8" y="8" width="12" height="12" rx="2" />
+    <path d="M4 16V6a2 2 0 0 1 2-2h10" />
+  </Icon>
+)

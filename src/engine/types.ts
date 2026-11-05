@@ -59,7 +59,21 @@ export interface CurveItem extends ItemBase {
   ry: number
 }
 
-export type SceneItem = StrokeItem | ShapeItem | TextItem | CurveItem
+/**
+ * A pasted / dropped picture. The pixels live in separate image storage (see storage/db.ts
+ * "assets"); the item only references them, so autosave and undo stay small and fast.
+ * `color` is unused for images.
+ */
+export interface ImageItem extends ItemBase {
+  type: 'image'
+  assetId: string
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type SceneItem = StrokeItem | ShapeItem | TextItem | CurveItem | ImageItem
 
 export type Tool = 'select' | 'pen' | ShapeKind | 'text' | 'eraser'
 

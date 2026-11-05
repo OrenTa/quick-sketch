@@ -1,5 +1,6 @@
 import { buildItemGeometry, drawItem } from './draw'
 import { itemBounds, rectsIntersect, unionRects } from './geometry'
+import { ensureImagesLoaded } from './images'
 import type { Rect, SceneItem } from './types'
 
 export type ImageFormat = 'png' | 'jpeg'
@@ -76,6 +77,7 @@ export async function downloadImage(
   opts: ExportOptions,
   baseName?: string,
 ): Promise<boolean> {
+  await ensureImagesLoaded(items)
   const canvas = renderToCanvas(items, opts)
   if (!canvas) return false
   const blob = await canvasToBlob(canvas, opts.format)

@@ -8,6 +8,7 @@ export type Command =
   | { kind: 'add'; items: SceneItem[] }
   | { kind: 'remove'; entries: { item: SceneItem; index: number }[] }
   | { kind: 'update'; before: SceneItem[]; after: SceneItem[]; key?: string }
+  | { kind: 'reorder'; before: SceneItem[]; after: SceneItem[] }
 
 /**
  * The document model: an ordered list of items (bottom → top) plus undo/redo history.
@@ -80,6 +81,16 @@ export class Scene {
     this.execute({ kind: 'update', before, after, key: opts.coalesceKey })
   }
 
+  /** Move items to the top (`front`) or bottom of the stack, keeping their relative order. */
+  reorder(ids: Iterable<string>, to: 'front' | 'back'): void {
+    const idSet = new Set(ids)
+    const moving = this.items.filter((i) => idSet.has(i.id))
+    const rest = this.items.filter((i) => !idSet.has(i.id))
+    const after = to === 'front' ? [...rest, ...moving] : [...moving, ...rest]
+    if (moving.length === 0 || after.every((item, i) => item === this.items[i])) return
+    this.execute({ kind: 'reorder', before: [...this.items], after })
+  }
+
   removeItems(ids: Iterable<string>): void {
     const idSet = new Set(ids)
     const entries = this.items.map((item, index) => ({ item, index })).filter((e) => idSet.has(e.item.id))
@@ -132,6 +143,9 @@ export class Scene {
       case 'update':
         this.replace(cmd.after)
         break
+      case 'reorder':
+        this.restoreOrder(cmd.after)
+        break
     }
   }
 
@@ -151,7 +165,16 @@ export class Scene {
       case 'update':
         this.replace(cmd.before)
         break
+      case 'reorder':
+        this.restoreOrder(cmd.before)
+        break
     }
+  }
+
+  /** Apply a saved stacking order, using the current version of each item (it may have been edited since). */
+  private restoreOrder(order: SceneItem[]): void {
+    const current = new Map(this.items.map((i) => [i.id, i]))
+    this.items = order.map((i) => current.get(i.id)).filter((i): i is SceneItem => i !== undefined)
   }
 
   private replace(items: SceneItem[]): void {

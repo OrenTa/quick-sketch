@@ -21,12 +21,15 @@ _Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working
   Surprise me. Curves draw themselves (animated pen with glowing tip), then a side panel edits the
   recipe live with sliders, 🌈 rainbow, randomize, replay. Synthesized pencil sound while drawing
   (toggle in the ✿ menu).
+- **Images:** ⌘V paste + drag-and-drop; stored once per unique picture (content hash) in a separate
+  IndexedDB `assets` store (DB v2), scaled down above 4096 px, cleaned up at startup when unused.
+  Bring to front / send to back (⌘⇧] / ⌘⇧[) + selection action bar.
 - **Desktop app:** `Quick Sketch.app` (~10 MB, arm64, ad-hoc signed) + `.dmg`.
 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (59: scene/undo, camera, geometry, transforms, curves, storage)
+npm test               # vitest unit tests (69: scene/undo, camera, geometry, transforms, curves, images, storage)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}
@@ -44,13 +47,14 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
     copy-area mode, curve reveal animation, render scheduling. Talks to the UI only through `EngineHooks`.
   - `scene.ts` — ordered `SceneItem[]` + command-based undo (`add` / `remove` / `update`);
     `updateItems(..., { coalesceKey })` merges a continuous gesture (slider drag) into one undo step.
-  - `types.ts` — items: `stroke`, `shape`, `text`, `curve`. **Items are immutable**: updates replace
+  - `types.ts` — items: `stroke`, `shape`, `text`, `curve`, `image`. **Items are immutable**: updates replace
     the object, so the renderer caches geometry in a `WeakMap` keyed by item.
   - `renderer.ts` — two layers: offscreen committed layer (redrawn only on scene/camera change) +
     visible canvas (blit + in-progress draft, move preview, selection, marquee, eraser, reveal).
   - `draw.ts` (paths + drawing per item type), `geometry.ts` (bounds, hit tests), `transform.ts`
     (move/scale), `camera.ts`, `curves.ts` (curve families, presets, normalization, memo cache),
-    `export.ts` (PNG/JPG/region rendering), `clipboard.ts`, `keys.ts`, `id.ts`.
+    `export.ts` (PNG/JPG/region rendering), `clipboard.ts`, `keys.ts`, `id.ts`,
+    `images.ts` (decoded-image registry: sync `get` for drawing, async `load`, downscale + content hash).
 - `src/storage/` — `db.ts` (IndexedDB via `idb`: `sketches` + lightweight `summaries` stores),
   `sketches.ts` (`SketchManager`: debounced autosave, thumbnails, open/new/rename/delete).
 - `src/audio/pencil.ts` — Web Audio pencil synth (band-passed noise + crackle, driven by pen speed).
@@ -73,6 +77,10 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
   (`~/Library/WebKit/com.quicksketch.desktop/`).
 - Save the drawing **before** generating its thumbnail — PNG encoding can take ~1 s, and a reload in
   between used to lose the drawing. Missing thumbnails are backfilled when a sketch is opened.
+- **Image pixels never go inside items** (autosave/undo copy items constantly). Items hold `assetId`;
+  deleting an image item keeps its asset (undo may restore it); cleanup runs only at startup.
+- Exports/thumbnails must `await ensureImagesLoaded(items)` first — drawing is synchronous.
+- Desktop: Tauri window needs `"dragDropEnabled": false` so file drops reach the web page.
 - React StrictMode mounts twice in dev: `SketchManager.dispose()` guards against double init.
 - `src-tauri/target/` and `src-tauri/gen/` must never be committed (ignored in the root `.gitignore`).
 - Chrome reserves ⌘⇧C (DevTools), so "copy area" is ⇧C.
@@ -93,5 +101,5 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
 
 ## Ideas backlog (not built)
 Universal (Intel + Apple Silicon) desktop build; global-hotkey popup window + menu-bar icon;
-highlighter; image paste; SVG export; shape auto-correct; time-lapse replay (points store timestamps);
+highlighter; image crop/opacity; SVG export; shape auto-correct; time-lapse replay (points store timestamps);
 iPad-as-tablet; rotation; dark mode; real Force Touch pressure in WebKit.

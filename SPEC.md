@@ -45,6 +45,12 @@ New curves draw themselves (animated pen with glowing tip), land in the center o
 Curves store their recipe (family + params), so a selected curve can be edited live with sliders (one undo step per drag), switched to rainbow colors, randomized, or replayed.
 While a curve draws itself, a synthesized pencil-on-paper sound plays (filtered noise whose loudness and brightness follow the pen tip's speed; toggle remembered per browser).
 
+### Images *(added)*
+⌘V paste and drag-and-drop of image files. Images are box items referencing pixel data stored once per unique image
+(content hash) in a separate IndexedDB store (DB v2); unused images are cleaned up at startup. Images over 4096 px
+are scaled down. Proportional resize, whole-item erase, included in autosave/thumbnails/export/clipboard.
+Bring to front / send to back for any selection (⌘⇧] / ⌘⇧[ and a selection action bar).
+
 ### P1 — Next
 Highlighter, lasso select (move/delete), pixel eraser, rotate, copy/paste, shape fill, dark mode, SVG export, image paste.
 

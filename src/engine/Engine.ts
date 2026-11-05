@@ -13,6 +13,7 @@ import {
   rectsIntersect,
   unionRects,
 } from './geometry'
+import { imageAssetIds, imageRegistry } from './images'
 import { isTypingTarget } from './keys'
 import { HANDLE_SIZE, Renderer } from './renderer'
 import { Scene } from './scene'
@@ -22,6 +23,7 @@ import {
   type Camera,
   type CurveFamily,
   type CurveItem,
+  type ImageItem,
   type Rect,
   type SceneItem,
   type ShapeItem,
@@ -176,6 +178,14 @@ export class Engine {
       this.emitState()
       this.hooks.onDocumentChange?.('items')
     }
+
+    // Repaint when an image finishes loading.
+    this.disposers.push(
+      imageRegistry.onLoad(() => {
+        this.committedDirty = true
+        this.requestRender()
+      }),
+    )
 
     const ro = new ResizeObserver(() => this.resize())
     ro.observe(canvas)
@@ -368,6 +378,11 @@ export class Engine {
     }
     this.selected = new Set()
     this.camera = camera ?? { x: this.width / 2, y: this.height / 2, zoom: 1 }
+    // Free the previous sketch's pictures and start loading this one's (off-screen ones too,
+    // so exports and copies have them).
+    const ids = imageAssetIds(items)
+    imageRegistry.retainOnly(ids)
+    for (const id of ids) void imageRegistry.load(id)
     this.scene.load(items) // triggers onChange → render + state
   }
 
@@ -375,6 +390,7 @@ export class Engine {
   applyStyle(change: StyleChange): void {
     if (this.selected.size === 0 || this.busy) return
     const updated = this.selectedItems().map((item): SceneItem => {
+      if (item.type === 'image') return item // color and size don't apply to pictures
       let next: SceneItem = change.color ? { ...item, color: change.color } : item
       if (change.size !== undefined) {
         if (next.type === 'text') {
@@ -387,6 +403,48 @@ export class Engine {
       return next
     })
     this.scene.updateItems(updated)
+  }
+
+  /**
+   * Add pictures (already stored) as one undo step, centered on `at` (screen px) or the view.
+   * Retina screenshots show at their real on-screen size; anything bigger than ~70% of the
+   * view is scaled down to fit. Several images cascade slightly.
+   */
+  addImages(images: { assetId: string; width: number; height: number }[], at?: [number, number]): void {
+    if (images.length === 0) return
+    this.finishReveal()
+    if (this.busy) return
+    const [cx, cy] = screenToWorld(this.camera, ...(at ?? [this.width / 2, this.height / 2]))
+    const maxW = (this.width * 0.7) / this.camera.zoom
+    const maxH = (this.height * 0.7) / this.camera.zoom
+    const dpr = window.devicePixelRatio || 1
+    const step = 24 / this.camera.zoom
+    const items: ImageItem[] = images.map((img, i) => {
+      const scale = Math.min(1 / dpr, maxW / img.width, maxH / img.height)
+      const width = img.width * scale
+      const height = img.height * scale
+      return {
+        id: newId(),
+        type: 'image',
+        color: '',
+        assetId: img.assetId,
+        x: cx - width / 2 + i * step,
+        y: cy - height / 2 + i * step,
+        width,
+        height,
+      }
+    })
+    this.scene.addItems(items)
+    this.hooks.onRequestTool('select')
+    this.tool = 'select'
+    this.setSelection(items.map((i) => i.id))
+    this.updateCursor()
+  }
+
+  /** Move the selection to the top or bottom of the stack. */
+  arrangeSelection(to: 'front' | 'back'): void {
+    if (this.selected.size === 0 || this.busy) return
+    this.scene.reorder(this.selected, to)
   }
 
   deleteSelection(): void {
@@ -713,7 +771,7 @@ export class Engine {
         corner: handle.drag,
         items,
         m: IDENTITY,
-        forceUniform: items.some((i) => i.type === 'text'),
+        forceUniform: items.some((i) => i.type === 'text' || i.type === 'image'),
       }
       this.committedDirty = true
       this.requestRender()
@@ -950,6 +1008,12 @@ export class Engine {
       if (mod && key === 'd') {
         e.preventDefault()
         this.duplicateSelection()
+        return
+      }
+      // ⌘⇧] / ⌘⇧[ — bring to front / send to back (matched by key position, since ⇧ changes the character).
+      if (mod && e.shiftKey && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
+        e.preventDefault()
+        this.arrangeSelection(e.code === 'BracketRight' ? 'front' : 'back')
         return
       }
       const arrows: Record<string, [number, number]> = {

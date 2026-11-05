@@ -2,13 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Engine, type TextEditState } from './engine/Engine'
 import { copyCanvasToClipboard, type CopyResult } from './engine/clipboard'
 import { downloadImage, renderToCanvas, type ImageFormat } from './engine/export'
+import { allImagesReady, ensureImagesLoaded, imageRegistry, prepareImage } from './engine/images'
 import { isTypingTarget } from './engine/keys'
+import { saveAsset } from './storage/db'
 import type { Rect } from './engine/types'
 import { PencilSound } from './audio/pencil'
 import { SketchManager, useSketchStore } from './storage/sketches'
 import { PALETTE, useAppStore } from './store'
 import { CurvePanel } from './ui/CurvePanel'
 import { Gallery } from './ui/Gallery'
+import { SelectionBar } from './ui/SelectionBar'
 import { SketchBar } from './ui/SketchBar'
 import { UndoIcon } from './ui/icons'
 import { TextEditor } from './ui/TextEditor'
@@ -22,6 +25,8 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null)
   const [textEdit, setTextEdit] = useState<TextEditState | null>(null)
   const [capturing, setCapturing] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const selectionCount = useAppStore((s) => s.selectionCount)
   const tool = useAppStore((s) => s.tool)
   const canUndo = useAppStore((s) => s.canUndo)
   const canRedo = useAppStore((s) => s.canRedo)
@@ -107,14 +112,106 @@ export function App() {
   }, [])
 
   /** ⌘C: copy the selection, or the whole drawing if nothing is selected. */
-  const copyImage = useCallback(() => {
+  const copyImage = useCallback(async () => {
     if (!engine) return
     const selected = engine.getSelectedItems()
     const items = selected.length > 0 ? selected : engine.scene.getItems()
-    void copyCanvasToClipboard(() => renderToCanvas(items, { format: 'png' })).then((r) =>
-      reportCopy(r, selected.length > 0 ? 'Selection' : 'Drawing'),
-    )
+    // Pictures are normally loaded already; if not, wait for them (rare) before rendering.
+    if (!allImagesReady(items)) await ensureImagesLoaded(items)
+    const result = await copyCanvasToClipboard(() => renderToCanvas(items, { format: 'png' }))
+    reportCopy(result, selected.length > 0 ? 'Selection' : 'Drawing')
   }, [engine, reportCopy])
+
+  /** Store pasted/dropped pictures, then add them to the canvas as one undo step. */
+  const importImages = useCallback(
+    async (blobs: Blob[], at?: [number, number]) => {
+      if (!engine || blobs.length === 0) return
+      const added: { assetId: string; width: number; height: number }[] = []
+      let unreadable = 0
+      let storageFailed = false
+      for (const blob of blobs) {
+        let img
+        try {
+          img = await prepareImage(blob)
+        } catch {
+          unreadable++
+          continue
+        }
+        try {
+          // Stored before the item exists, so autosave never references a missing picture.
+          await saveAsset({ id: img.id, blob: img.blob, width: img.width, height: img.height, createdAt: Date.now() })
+        } catch (err) {
+          console.error('Could not store image', err)
+          storageFailed = true
+          continue
+        }
+        imageRegistry.put(img.id, img.bitmap)
+        added.push({ assetId: img.id, width: img.width, height: img.height })
+      }
+      engine.addImages(added, at)
+      if (storageFailed) setToast('Could not store the image — storage may be full')
+      else if (unreadable) setToast(added.length ? 'Some files were not images and were skipped' : "That file isn't an image this browser can read")
+      else setToast(added.length === 1 ? 'Image added' : `${added.length} images added`)
+    },
+    [engine],
+  )
+
+  // ⌘V pastes images; dropping image files onto the window adds them where they land.
+  useEffect(() => {
+    const isTextField = (t: EventTarget | null) =>
+      t instanceof HTMLElement &&
+      (t.isContentEditable || t.tagName === 'TEXTAREA' || (t instanceof HTMLInputElement && !['checkbox', 'range', 'color'].includes(t.type)))
+    const imagesIn = (list: FileList | undefined | null) => [...(list ?? [])].filter((f) => f.type.startsWith('image/'))
+    const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false
+
+    const onPaste = (e: ClipboardEvent) => {
+      if (isTextField(e.target) || useSketchStore.getState().galleryOpen) return
+      e.preventDefault()
+      const files = imagesIn(e.clipboardData?.files)
+      if (files.length === 0) {
+        setToast('Nothing to paste — copy an image first')
+        return
+      }
+      void importImages(files)
+    }
+    let depth = 0 // dragenter/leave fire for every child element; count to know when we really left
+    const onDragEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth++
+      setDragging(true)
+    }
+    const onDragLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDragging(false)
+    }
+    const onDragOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault() // allow dropping (and stop the browser from opening the file)
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+    }
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth = 0
+      setDragging(false)
+      if (useSketchStore.getState().galleryOpen) return
+      const files = [...(e.dataTransfer?.files ?? [])]
+      if (files.length) void importImages(files, [e.clientX, e.clientY])
+    }
+    window.addEventListener('paste', onPaste)
+    window.addEventListener('dragenter', onDragEnter)
+    window.addEventListener('dragleave', onDragLeave)
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('paste', onPaste)
+      window.removeEventListener('dragenter', onDragEnter)
+      window.removeEventListener('dragleave', onDragLeave)
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [importImages])
 
   /** ⇧C / toolbar: drag a rectangle; exactly that area is copied (white background). */
   const copyArea = useCallback(() => {
@@ -153,7 +250,7 @@ export function App() {
         // Let the browser copy real text selections (e.g. inside an input); otherwise copy the drawing.
         if (window.getSelection()?.toString()) return
         e.preventDefault()
-        copyImage()
+        void copyImage()
         return
       }
       if (!mod && !e.altKey && e.shiftKey && e.code === 'KeyC') {
@@ -203,6 +300,10 @@ export function App() {
           setToast(label)
         }}
       />
+      {engine && selectionCount > 0 && tool === 'select' && !galleryOpen && !textEdit && (
+        <SelectionBar engine={engine} count={selectionCount} />
+      )}
+      {dragging && <div className="drop-hint">Drop image to add it</div>}
       {engine && selectedCurve && tool === 'select' && !galleryOpen && (
         <CurvePanel engine={engine} curve={selectedCurve} />
       )}
