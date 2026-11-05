@@ -1,6 +1,7 @@
 import { visibleWorldRect } from './camera'
 import { buildItemGeometry, drawCurveProgress, drawItem, type Geometry } from './draw'
 import { itemBounds, rectsIntersect } from './geometry'
+import type { Ball } from './physics'
 import type { Affine } from './transform'
 import type { Camera, CurveItem, Rect, SceneItem } from './types'
 
@@ -28,6 +29,8 @@ export interface OverlayOptions {
   marquee?: Rect | null
   /** Eraser outline in screen CSS px. */
   eraser?: { x: number; y: number; r: number } | null
+  /** Bouncing balls (the physics toy), in world coordinates. */
+  balls?: readonly Ball[]
   /** Extra items drawn as-is on top (flowchart drafts, connectors re-routed during a move). */
   extras?: readonly SceneItem[]
   /** Connection dots on a hovered box (screen px); `active` is the one under the pointer (-1 = none). */
@@ -126,6 +129,10 @@ export class Renderer {
     if (o.extras?.length) {
       this.applyCamera(ctx, cam)
       for (const item of o.extras) drawItem(ctx, item, buildItemGeometry(item))
+    }
+    if (o.balls?.length) {
+      this.applyCamera(ctx, cam)
+      for (const b of o.balls) drawBall(ctx, b)
     }
     if (o.reveal) {
       this.applyCamera(ctx, cam)
@@ -265,4 +272,30 @@ export class Renderer {
     }
     return e
   }
+}
+
+/** A shiny rubber ball with a stripe that spins as it rolls. */
+function drawBall(ctx: CanvasRenderingContext2D, b: Ball): void {
+  const { x, y, r } = b
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.fillStyle = b.color
+  ctx.fill()
+  ctx.clip()
+  ctx.translate(x, y)
+  ctx.rotate(b.angle)
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.4)'
+  ctx.fillRect(-r, -r * 0.18, r * 2, r * 0.36)
+  ctx.restore()
+  // Light from the top-left, shadow toward the edge.
+  const shade = ctx.createRadialGradient(x - r * 0.4, y - r * 0.45, r * 0.05, x, y, r)
+  shade.addColorStop(0, 'rgba(255, 255, 255, 0.8)')
+  shade.addColorStop(0.25, 'rgba(255, 255, 255, 0.15)')
+  shade.addColorStop(0.7, 'rgba(0, 0, 0, 0)')
+  shade.addColorStop(1, 'rgba(0, 0, 0, 0.35)')
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.fillStyle = shade
+  ctx.fill()
 }

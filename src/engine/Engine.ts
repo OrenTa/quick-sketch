@@ -1,5 +1,6 @@
 import { newId } from './id'
-import { fitRect, screenToWorld, worldToScreen, zoomAt } from './camera'
+import { fitRect, screenToWorld, visibleWorldRect, worldToScreen, zoomAt } from './camera'
+import { PhysicsWorld, itemColliders, type Ball } from './physics'
 import { CURVES, curveGeometry, type CurveParams } from './curves'
 import { LINE_HEIGHT, fitNodeHeight, fontSizeFor, labelFontSize, measureLabel, measureText } from './draw'
 import {
@@ -89,6 +90,8 @@ export interface EngineHooks {
   onRequestTool(tool: Tool): void
   /** The document changed: 'items' for content, 'camera' for pan/zoom. Used for autosave. */
   onDocumentChange?(kind: 'items' | 'camera'): void
+  /** Bounce sound for the ball toy: intensity 0–1, pitch ~1. */
+  ballSound?: { bounce(intensity: number, pitch: number): void }
   /** Sound played while a curve draws itself (driven by the pen tip's speed). */
   revealSound?: {
     start(): void
@@ -129,6 +132,15 @@ const CURVE_VIEW_FRACTION = 0.62
 const DUPLICATE_OFFSET_PX = 16
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se'
+
+// Ball toy, in screen pixels (converted to world units with the current zoom).
+const BALL_RADIUS_PX = 11
+const GRAVITY_PX = 2200 // px/s²
+const SETTLE_PX = 45 // px/s — slower contacts don't bounce
+const MAX_THROW_PX = 2600 // px/s
+const PHYSICS_DT = 1 / 480 // small steps so fast balls can't skip through thin lines
+const MAX_BALLS = 30
+const BALL_COLORS = ['#e03131', '#f08c00', '#2f9e44', '#1971c2', '#7048e8', '#e64980', '#fab005', '#12b886']
 
 /** Gap between a box and one quick-added from its connection dot (world units). */
 const QUICK_ADD_GAP = 72
@@ -189,6 +201,12 @@ export class Engine {
   private erasing: { pointerId: number; ids: Set<string>; last: [number, number] } | null = null
   private editing: Editing | null = null
   private flow: FlowGesture | null = null
+  private physics = new PhysicsWorld()
+  private collidersDirty = true
+  private lastPhysicsTime = 0
+  private ballColor = 0
+  /** Ball being held (click-and-drag throws it). */
+  private held: { pointerId: number; ball: Ball; samples: [t: number, x: number, y: number][] } | null = null
   /** Box whose connection dots are showing (pointer is on or near it). */
   private hoverNodeId: string | null = null
   private selected = new Set<string>()
@@ -224,6 +242,7 @@ export class Engine {
   ) {
     this.renderer = new Renderer(canvas)
     this.scene.onChange = () => {
+      this.collidersDirty = true // balls bounce off the drawing as it is now
       // Stop animating a curve that was undone, edited or erased.
       if (this.reveal && !this.scene.getItems().includes(this.reveal.item)) this.endReveal()
       // Undo/redo/erase can remove selected items; drop ids that no longer exist.
@@ -435,6 +454,8 @@ export class Engine {
       this.hooks.onTextEdit(null)
     }
     this.selected = new Set()
+    this.held = null
+    this.physics.balls = [] // balls belong to the moment, not the sketch
     this.camera = camera ?? { x: this.width / 2, y: this.height / 2, zoom: 1 }
     // Free the previous sketch's pictures and start loading this one's (off-screen ones too,
     // so exports and copies have them).
@@ -803,7 +824,8 @@ export class Engine {
       this.erasing !== null ||
       this.editing !== null ||
       this.selecting !== null ||
-      this.flow !== null
+      this.flow !== null ||
+      this.held !== null
     )
   }
 
@@ -883,6 +905,17 @@ export class Engine {
       return
     }
 
+    if (this.tool === 'ball') {
+      // Grab a new ball; releasing drops it (or throws it, if the pointer was moving).
+      if (this.physics.balls.length >= MAX_BALLS) this.physics.balls.shift()
+      const color = BALL_COLORS[this.ballColor++ % BALL_COLORS.length]
+      const ball = this.physics.addBall({ x: wx, y: wy, vx: 0, vy: 0, r: BALL_RADIUS_PX / this.camera.zoom, color, held: true })
+      this.held = { pointerId: e.pointerId, ball, samples: [[e.timeStamp, wx, wy]] }
+      this.canvas.setPointerCapture(e.pointerId)
+      this.requestRender()
+      return
+    }
+
     if (this.tool === 'eraser') {
       this.erasing = { pointerId: e.pointerId, ids: new Set(), last: [wx, wy] }
       this.canvas.setPointerCapture(e.pointerId)
@@ -919,6 +952,15 @@ export class Engine {
     }
     if (this.selecting && e.pointerId === this.selecting.pointerId) {
       this.updateSelectGesture(e)
+      return
+    }
+    if (this.held && e.pointerId === this.held.pointerId) {
+      const [wx, wy] = screenToWorld(this.camera, ...this.local(e))
+      this.held.ball.x = wx
+      this.held.ball.y = wy
+      this.held.samples.push([e.timeStamp, wx, wy])
+      if (this.held.samples.length > 8) this.held.samples.shift()
+      this.requestRender()
       return
     }
     if (this.flow && e.pointerId === this.flow.pointerId) {
@@ -1034,6 +1076,28 @@ export class Engine {
     }
     if (this.flow && e.pointerId === this.flow.pointerId) {
       this.endFlowGesture()
+      return
+    }
+    if (this.held && e.pointerId === this.held.pointerId) {
+      const { ball, samples } = this.held
+      this.held = null
+      // Throw velocity: pointer movement over roughly the last 80 ms.
+      const [t1, x1, y1] = samples[samples.length - 1]
+      const first = samples.find(([t]) => t1 - t <= 80) ?? samples[samples.length - 1]
+      const dt = (t1 - first[0]) / 1000
+      let vx = dt > 0.005 ? (x1 - first[1]) / dt : 0
+      let vy = dt > 0.005 ? (y1 - first[2]) / dt : 0
+      const max = MAX_THROW_PX / this.camera.zoom
+      const speed = Math.hypot(vx, vy)
+      if (speed > max) {
+        vx *= max / speed
+        vy *= max / speed
+      }
+      // A pointer that stopped before letting go just drops the ball.
+      if (e.timeStamp - t1 > 60) vx = vy = 0
+      Object.assign(ball, { vx, vy, held: false })
+      this.lastPhysicsTime = 0
+      this.requestRender()
       return
     }
     if (this.draft && e.pointerId === this.draft.pointerId) {
@@ -1454,6 +1518,10 @@ export class Engine {
     const mod = e.metaKey || e.ctrlKey
     const key = e.key.toLowerCase()
 
+    if (key === 'escape' && this.physics.balls.length && !this.held) {
+      this.physics.balls = [] // Esc clears the balls
+      this.requestRender()
+    }
     if (this.capture && key === 'escape') {
       e.preventDefault()
       this.finishCapture(null)
@@ -1583,7 +1651,33 @@ export class Engine {
     })
   }
 
+  /** Advance the bouncing balls to now; drop the ones that fell below the view. */
+  private stepPhysics(): void {
+    const now = performance.now()
+    const dt = this.lastPhysicsTime ? Math.min(0.05, (now - this.lastPhysicsTime) / 1000) : 0
+    this.lastPhysicsTime = now
+    if (this.collidersDirty) {
+      this.physics.setColliders(this.scene.getItems().flatMap(itemColliders))
+      this.collidersDirty = false
+    }
+    const zoom = this.camera.zoom
+    const sound = this.hooks.ballSound
+    const opts = {
+      gravity: GRAVITY_PX / zoom,
+      settleSpeed: SETTLE_PX / zoom,
+      onImpact: (b: Ball, speed: number) => sound?.bounce((speed * zoom) / 1500, BALL_RADIUS_PX / (b.r * zoom)),
+    }
+    const steps = Math.ceil(dt / PHYSICS_DT)
+    for (let i = 0; i < steps; i++) this.physics.step(dt / steps, opts)
+    const view = visibleWorldRect(this.camera, this.width, this.height)
+    const margin = view.maxX - view.minX
+    this.physics.removeWhere(
+      (b) => !b.held && (b.y - b.r > view.maxY || b.x < view.minX - margin || b.x > view.maxX + margin),
+    )
+  }
+
   private renderNow(): void {
+    if (this.physics.balls.length) this.stepPhysics()
     let revealProgress: number | null = null
     if (this.reveal) {
       const t = (performance.now() - this.reveal.start) / this.reveal.duration
@@ -1657,8 +1751,11 @@ export class Engine {
       eraser: showEraser && !this.capture ? { x: this.hover![0], y: this.hover![1], r: ERASER_RADIUS_PX } : null,
       capture: this.capture ? { rect: this.captureScreenRect() } : null,
       reveal: revealProgress !== null ? { item: this.reveal!.item, progress: revealProgress } : null,
+      balls: this.physics.balls,
     })
     if (revealProgress !== null) this.requestRender() // next animation frame
+    if (this.physics.balls.length) this.requestRender()
+    else this.lastPhysicsTime = 0
   }
 
   private captureScreenRect(): Rect | null {

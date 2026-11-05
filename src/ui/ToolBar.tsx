@@ -6,7 +6,7 @@ import { FlowMenu } from './FlowMenu'
 import { ExportMenu } from './ExportMenu'
 import type { StyleChange } from '../engine/Engine'
 import type { Tool } from '../engine/types'
-import { ArrowIcon, CopyAreaIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectIcon, SelectIcon, TextIcon } from './icons'
+import { ArrowIcon, BallIcon, CopyAreaIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectIcon, SelectIcon, TextIcon } from './icons'
 
 const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Element }[] = [
   { tool: 'select', label: 'Select', key: 'V', icon: SelectIcon },
@@ -16,6 +16,7 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Ele
   { tool: 'rect', label: 'Rectangle', key: 'R', icon: RectIcon },
   { tool: 'ellipse', label: 'Ellipse', key: 'O', icon: EllipseIcon },
   { tool: 'text', label: 'Text', key: 'T', icon: TextIcon },
+  { tool: 'ball', label: 'Bouncy ball — click to drop, drag to throw', key: 'G', icon: BallIcon },
   { tool: 'eraser', label: 'Eraser', key: 'E', icon: EraserIcon },
 ]
 

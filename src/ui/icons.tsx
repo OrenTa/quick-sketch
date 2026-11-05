@@ -222,3 +222,10 @@ export const StraightIcon = () => (
     <path d="M12 6h6v6" />
   </Icon>
 )
+
+export const BallIcon = () => (
+  <Icon>
+    <circle cx="14" cy="14" r="6" />
+    <path d="M4 4l3 3M3 9h3M9 3v3" />
+  </Icon>
+)

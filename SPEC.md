@@ -60,6 +60,12 @@ that doesn't face away from the arrow's origin. Arrow labels, re-attaching ends,
 selection bar; deleting a box deletes its arrows; duplicating boxes with their arrow duplicates the connection.
 Not yet: routing around obstacles, alignment guides, more shapes, swimlanes.
 
+### Bouncy balls *(added)*
+Ball tool (G): click to drop, drag-and-release to throw. 2D physics (gravity, restitution 0.72, rolling friction,
+ball–ball collisions) against colliders generated from every item (strokes, shapes, text/image boxes, curves,
+flowchart boxes and arrows) with a spatial grid and 1/480 s sub-steps. Synthesized bounce sound scaled by impact
+speed (shares the sounds toggle). Balls leaving the bottom of the view are removed; Esc clears; not saved.
+
 ### P1 — Next
 Highlighter, lasso select (move/delete), pixel eraser, rotate, copy/paste, shape fill, dark mode, SVG export, image paste.
 

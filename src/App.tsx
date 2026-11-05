@@ -6,6 +6,7 @@ import { allImagesReady, ensureImagesLoaded, imageRegistry, prepareImage } from 
 import { isTypingTarget } from './engine/keys'
 import { saveAsset } from './storage/db'
 import type { Rect } from './engine/types'
+import { BounceSound } from './audio/bounce'
 import { PencilSound } from './audio/pencil'
 import { SketchManager, useSketchStore } from './storage/sketches'
 import { PALETTE, useAppStore } from './store'
@@ -34,6 +35,7 @@ export function App() {
   const selectedCurve = useAppStore((s) => s.selectedCurve)
   const pencilSoundOn = useAppStore((s) => s.pencilSound)
   const [pencil] = useState(() => new PencilSound())
+  const [bounce] = useState(() => new BounceSound())
 
   useEffect(() => {
     let mgr: SketchManager | null = null
@@ -51,6 +53,7 @@ export function App() {
       },
       onDocumentChange: (kind) => mgr?.markDirty(kind),
       revealSound: pencil,
+      ballSound: bounce,
     })
     mgr = new SketchManager(instance)
     setEngine(instance)
@@ -75,8 +78,9 @@ export function App() {
 
   useEffect(() => {
     pencil.enabled = pencilSoundOn
+    bounce.enabled = pencilSoundOn
     if (!pencilSoundOn) pencil.stop()
-  }, [pencil, pencilSoundOn])
+  }, [pencil, bounce, pencilSoundOn])
 
   // Keyboard shortcuts on the canvas are off while the gallery is open.
   useEffect(() => {
@@ -312,6 +316,9 @@ export function App() {
         <CurvePanel engine={engine} curve={selectedCurve} />
       )}
       {capturing && <div className="hint">Drag over the area to copy · Esc to cancel</div>}
+      {tool === 'ball' && !capturing && (
+        <div className="hint">Click to drop a ball · drag and let go to throw · Esc clears</div>
+      )}
       <div className="bar bar-bottom" onPointerDown={keepCanvasFocus}>
         <button title="Undo (⌘Z)" disabled={!canUndo} onClick={() => engine?.undo()}>
           <UndoIcon />

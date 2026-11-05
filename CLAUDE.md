@@ -27,12 +27,14 @@ _Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working
 - **Flowcharts:** Box tool (F) — Step / Decision / Start-End boxes with wrapped text; hover dots to
   connect, drag to empty space or click a dot to add the next box; arrows stay attached (right-angle or
   straight), labels, re-attach by dragging an end.
+- **Bouncy balls (G):** click to drop / drag to throw; gravity + bounces off every drawn item, ball–ball
+  collisions, synthesized bounce sound; balls fall off the bottom of the view; Esc clears. Not saved.
 - **Desktop app:** `Quick Sketch.app` (~10 MB, arm64, ad-hoc signed) + `.dmg`.
 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (92: scene/undo, camera, geometry, transforms, curves, images, flow, storage)
+npm test               # vitest unit tests (110: scene/undo, camera, geometry, transforms, curves, images, flow, physics, storage)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}
@@ -58,10 +60,12 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
     (move/scale), `camera.ts`, `curves.ts` (curve families, presets, normalization, memo cache),
     `export.ts` (PNG/JPG/region rendering), `clipboard.ts`, `keys.ts`, `id.ts`,
     `images.ts` (decoded-image registry: sync `get` for drawing, async `load`, downscale + content hash),
-    `flow.ts` (pure flowchart logic: side points, elbow routing, re-routing, attach-side choice, word wrap).
+    `flow.ts` (pure flowchart logic: side points, elbow routing, re-routing, attach-side choice, word wrap),
+    `physics.ts` (ball toy: items → capsule colliders, spatial grid, sub-stepped gravity/bounce/roll).
 - `src/storage/` — `db.ts` (IndexedDB via `idb`: `sketches` + lightweight `summaries` stores),
   `sketches.ts` (`SketchManager`: debounced autosave, thumbnails, open/new/rename/delete).
-- `src/audio/pencil.ts` — Web Audio pencil synth (band-passed noise + crackle, driven by pen speed).
+- `src/audio/pencil.ts` — Web Audio pencil synth (band-passed noise + crackle, driven by pen speed);
+  `src/audio/bounce.ts` — ball "tock" (pitch-dropping sine + noise click), rate-limited.
 - `src/ui/` + `src/App.tsx` — React shell (toolbars, menus, gallery, curve panel); `src/store.ts` — Zustand UI state.
 - `src-tauri/` (desktop branch) — Rust shell, `tauri.conf.json` (id `com.quicksketch.desktop`), icons
   (source: `app-icon.png`, regenerate with `npx tauri icon src-tauri/app-icon.png`, then delete the
@@ -98,7 +102,8 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
 - For UI, drive the real app with `playwright-core` using the installed Chrome (`channel: 'chrome'`),
   from a scratch folder (not the repo), against `npx vite --port 5199 --strictPort`; take screenshots
   and inspect them. Clipboard: grant `clipboard-read/write` and read the image back. Audio: tap
-  `AudioDestinationNode` with an `AnalyserNode` and measure RMS.
+  `AudioDestinationNode` with an `AnalyserNode` and measure RMS. For motion (balls, animations), layer ~30
+  quick screenshots with `darken` blending into one "strobe" image.
 - The desktop window can't be screenshotted from the terminal (no Screen Recording permission);
   verify it via its stored data in `~/Library/WebKit/com.quicksketch.desktop/`.
 
