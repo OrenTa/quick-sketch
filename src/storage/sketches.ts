@@ -1,3 +1,4 @@
+import { newId } from '../engine/id'
 import { create } from 'zustand'
 import type { Engine } from '../engine/Engine'
 import { canvasToBlob, renderToCanvas } from '../engine/export'
@@ -179,7 +180,7 @@ export class SketchManager {
     const now = Date.now()
     const summaries = await listSketches()
     const doc: SketchDoc = {
-      id: crypto.randomUUID(),
+      id: newId(),
       name: nextUntitledName(summaries.map((s) => s.name)),
       version: FORMAT_VERSION,
       createdAt: now,

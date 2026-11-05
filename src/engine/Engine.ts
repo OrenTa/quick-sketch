@@ -1,3 +1,4 @@
+import { newId } from './id'
 import { fitRect, screenToWorld, worldToScreen, zoomAt } from './camera'
 import { LINE_HEIGHT, fontSizeFor, measureText } from './draw'
 import {
@@ -263,7 +264,7 @@ export class Engine {
   duplicateSelection(): void {
     if (this.selected.size === 0 || this.busy) return
     const d = DUPLICATE_OFFSET_PX / this.camera.zoom
-    const copies = this.selectedItems().map((i) => ({ ...transformItem(i, translation(d, d)), id: crypto.randomUUID() }))
+    const copies = this.selectedItems().map((i) => ({ ...transformItem(i, translation(d, d)), id: newId() }))
     this.scene.addItems(copies)
     this.setSelection(copies.map((c) => c.id))
   }
@@ -376,7 +377,7 @@ export class Engine {
       return
     }
 
-    const id = crypto.randomUUID()
+    const id = newId()
     if (isShapeTool(this.tool)) {
       this.draft = {
         pointerId: e.pointerId,
@@ -685,7 +686,7 @@ export class Engine {
     }
     const fontSize = fontSizeFor(brushSize)
     const item: TextItem = {
-      id: crypto.randomUUID(),
+      id: newId(),
       type: 'text',
       color,
       fontSize,
