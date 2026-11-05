@@ -37,7 +37,7 @@ or at a different port (the dev server is pinned to 5173 for this reason).
 | Copy to clipboard (as PNG) | ⌘C — the selection, or the whole drawing if nothing is selected |
 | Copy an area to clipboard | ⇧C or the toolbar button, then drag over the area (Esc cancels) |
 | Sketch gallery | ⌘O |
-| Math curves | ✿ toolbar button: pick a family (click again for the next variation) or 🎲 Surprise me. Select a curve to tweak it with sliders, toggle 🌈 rainbow, randomize or replay |
+| Math curves | ✿ toolbar button: pick a family (click again for the next variation) or 🎲 Surprise me. Select a curve to tweak it with sliders, toggle 🌈 rainbow, randomize or replay. A synthesized pencil sound follows the pen while curves draw (🔊 toggle in the ✿ menu) |
 
 ## Layout
 - `src/engine/` — framework-free drawing engine (scene + history, camera, renderer, input)

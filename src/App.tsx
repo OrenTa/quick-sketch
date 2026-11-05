@@ -4,6 +4,7 @@ import { copyCanvasToClipboard, type CopyResult } from './engine/clipboard'
 import { downloadImage, renderToCanvas, type ImageFormat } from './engine/export'
 import { isTypingTarget } from './engine/keys'
 import type { Rect } from './engine/types'
+import { PencilSound } from './audio/pencil'
 import { SketchManager, useSketchStore } from './storage/sketches'
 import { PALETTE, useAppStore } from './store'
 import { CurvePanel } from './ui/CurvePanel'
@@ -26,6 +27,8 @@ export function App() {
   const canRedo = useAppStore((s) => s.canRedo)
   const zoom = useAppStore((s) => s.zoom)
   const selectedCurve = useAppStore((s) => s.selectedCurve)
+  const pencilSoundOn = useAppStore((s) => s.pencilSound)
+  const [pencil] = useState(() => new PencilSound())
 
   useEffect(() => {
     let mgr: SketchManager | null = null
@@ -38,6 +41,7 @@ export function App() {
       onTextEdit: setTextEdit,
       onRequestTool: (tool) => useAppStore.getState().setTool(tool),
       onDocumentChange: (kind) => mgr?.markDirty(kind),
+      revealSound: pencil,
     })
     mgr = new SketchManager(instance)
     setEngine(instance)
@@ -59,6 +63,11 @@ export function App() {
       instance.destroy()
     }
   }, [])
+
+  useEffect(() => {
+    pencil.enabled = pencilSoundOn
+    if (!pencilSoundOn) pencil.stop()
+  }, [pencil, pencilSoundOn])
 
   // Keyboard shortcuts on the canvas are off while the gallery is open.
   useEffect(() => {

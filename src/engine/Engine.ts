@@ -59,6 +59,12 @@ export interface EngineHooks {
   onRequestTool(tool: Tool): void
   /** The document changed: 'items' for content, 'camera' for pan/zoom. Used for autosave. */
   onDocumentChange?(kind: 'items' | 'camera'): void
+  /** Sound played while a curve draws itself (driven by the pen tip's speed). */
+  revealSound?: {
+    start(): void
+    move(intensity: number): void
+    stop(): void
+  }
 }
 
 /** Style change applied to the current selection from the toolbar. */
@@ -128,7 +134,15 @@ export class Engine {
   private selected = new Set<string>()
   private selecting: SelectGesture | null = null
   /** A curve currently "drawing itself". It is already in the scene; this only animates it. */
-  private reveal: { item: CurveItem; start: number; duration: number } | null = null
+  private reveal: {
+    item: CurveItem
+    start: number
+    duration: number
+    /** Cumulative path length at each point (normalized units), for pen-speed → sound. */
+    cumLength: Float64Array
+    lastIndex: number
+    lastTime: number
+  } | null = null
   private capture: {
     onDone: (area: Rect | null) => void
     drag: { pointerId: number; start: [number, number]; end: [number, number] } | null
@@ -151,7 +165,7 @@ export class Engine {
     this.renderer = new Renderer(canvas)
     this.scene.onChange = () => {
       // Stop animating a curve that was undone, edited or erased.
-      if (this.reveal && !this.scene.getItems().includes(this.reveal.item)) this.reveal = null
+      if (this.reveal && !this.scene.getItems().includes(this.reveal.item)) this.endReveal()
       // Undo/redo/erase can remove selected items; drop ids that no longer exist.
       if (this.selected.size > 0) {
         const alive = new Set(this.scene.getItems().map((i) => i.id))
@@ -188,6 +202,7 @@ export class Engine {
   }
 
   destroy(): void {
+    this.endReveal()
     cancelAnimationFrame(this.frame)
     for (const d of this.disposers) d()
     this.disposers = []
@@ -256,10 +271,22 @@ export class Engine {
   }
 
   private startReveal(item: CurveItem): void {
-    const n = curveGeometry(item.family, item.params).points.length
+    const pts = curveGeometry(item.family, item.params).points
+    const n = pts.length
     // Longer curves get a little more time, within 1.4–3.5 s.
     const duration = Math.min(3500, Math.max(1400, 900 + n * 0.3))
-    this.reveal = { item, start: performance.now(), duration }
+    // Path length up to each point; pen lifts (BREAK) add nothing, so the sound pauses there.
+    const cumLength = new Float64Array(n)
+    for (let i = 1; i < n; i++) {
+      const [ax, ay] = pts[i - 1]
+      const [bx, by] = pts[i]
+      const seg = Number.isNaN(ax) || Number.isNaN(bx) ? 0 : Math.hypot((bx - ax) * item.rx, (by - ay) * item.ry)
+      cumLength[i] = cumLength[i - 1] + seg
+    }
+    const now = performance.now()
+    const wasRunning = this.reveal !== null
+    this.reveal = { item, start: now, duration, cumLength, lastIndex: 0, lastTime: now }
+    if (!wasRunning) this.hooks.revealSound?.start()
     this.committedDirty = true
     this.requestRender()
   }
@@ -267,9 +294,34 @@ export class Engine {
   /** Jump to the end of a running animation (any interaction does this). */
   private finishReveal(): void {
     if (!this.reveal) return
-    this.reveal = null
+    this.endReveal()
     this.committedDirty = true
     this.requestRender()
+  }
+
+  private endReveal(): void {
+    if (!this.reveal) return
+    this.reveal = null
+    this.hooks.revealSound?.stop()
+  }
+
+  /** Feed the pen tip's current speed (relative to its average) to the sound. */
+  private updateRevealSound(progress: number): void {
+    const r = this.reveal
+    const sound = this.hooks.revealSound
+    if (!r || !sound) return
+    const now = performance.now()
+    const n = r.cumLength.length
+    const index = Math.min(n - 1, Math.floor(progress * n))
+    const dt = (now - r.lastTime) / 1000
+    if (dt <= 0) return
+    const total = r.cumLength[n - 1] || 1
+    const average = total / (r.duration / 1000)
+    const speed = (r.cumLength[index] - r.cumLength[r.lastIndex]) / dt
+    // With the ease-in-out timing the peak is ~1.6× the average; map that to full intensity.
+    sound.move(speed / average / 1.6)
+    r.lastIndex = index
+    r.lastTime = now
   }
 
   /** Items currently selected, bottom to top. */
@@ -995,10 +1047,11 @@ export class Engine {
     if (this.reveal) {
       const t = (performance.now() - this.reveal.start) / this.reveal.duration
       if (t >= 1) {
-        this.reveal = null
+        this.endReveal()
         this.committedDirty = true // the finished curve joins the committed layer
       } else {
         revealProgress = 0.5 - Math.cos(Math.PI * t) / 2 // ease in and out, like a hand
+        this.updateRevealSound(revealProgress)
       }
     }
     if (this.committedDirty) {

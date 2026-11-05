@@ -43,6 +43,7 @@ Collaboration / cloud sync, pro raster painting, animation, plugins, AI features
 Toolbar ✿ menu of parametric sin/cos curves — rose, spirograph, Lissajous, butterfly, harmonograph, heart, Maurer rose — plus "Surprise me".
 New curves draw themselves (animated pen with glowing tip), land in the center of the view, and are selected.
 Curves store their recipe (family + params), so a selected curve can be edited live with sliders (one undo step per drag), switched to rainbow colors, randomized, or replayed.
+While a curve draws itself, a synthesized pencil-on-paper sound plays (filtered noise whose loudness and brightness follow the pen tip's speed; toggle remembered per browser).
 
 ### P1 — Next
 Highlighter, lasso select (move/delete), pixel eraser, rotate, copy/paste, shape fill, dark mode, SVG export, image paste.

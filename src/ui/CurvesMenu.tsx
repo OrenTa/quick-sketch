@@ -17,6 +17,8 @@ export function CurvesMenu({ onAdd }: Props) {
   const nextPreset = useRef<Record<string, number>>({})
   const rainbow = useAppStore((s) => s.curveRainbow)
   const setRainbow = useAppStore((s) => s.setCurveRainbow)
+  const sound = useAppStore((s) => s.pencilSound)
+  const setSound = useAppStore((s) => s.setPencilSound)
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -87,6 +89,10 @@ export function CurvesMenu({ onAdd }: Props) {
           <label className="menu-check">
             <input type="checkbox" checked={rainbow} onChange={(e) => setRainbow(e.target.checked)} />
             🌈 Rainbow colors
+          </label>
+          <label className="menu-check curves-sound">
+            <input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} />
+            🔊 Pencil sound while drawing
           </label>
         </div>
       )}

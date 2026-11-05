@@ -19,10 +19,32 @@ export const PALETTE = [
   { name: 'Gray', value: '#868e96' },
 ] as const
 
+const PENCIL_SOUND_KEY = 'quick-sketch:pencil-sound'
+
+function readPref(key: string, fallback: boolean): boolean {
+  try {
+    const v = localStorage.getItem(key)
+    return v === null ? fallback : v === '1'
+  } catch {
+    return fallback
+  }
+}
+
+function writePref(key: string, value: boolean): void {
+  try {
+    localStorage.setItem(key, value ? '1' : '0')
+  } catch {
+    // Preference just won't persist.
+  }
+}
+
 interface AppState extends EngineState {
   tool: Tool
   color: string
   size: number
+  /** Pencil sound while curves draw themselves. Remembered in this browser. */
+  pencilSound: boolean
+  setPencilSound(v: boolean): void
   /** Draw new curves in rainbow colors. */
   curveRainbow: boolean
   setCurveRainbow(v: boolean): void
@@ -48,6 +70,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
   selectionCount: 0,
   selectedCurve: null,
   curveRainbow: false,
+  pencilSound: readPref(PENCIL_SOUND_KEY, true),
+  setPencilSound: (pencilSound) => {
+    writePref(PENCIL_SOUND_KEY, pencilSound)
+    set({ pencilSound })
+  },
   setCurveRainbow: (curveRainbow) => set({ curveRainbow }),
   exportTransparent: false,
   setExportTransparent: (exportTransparent) => set({ exportTransparent }),
