@@ -31,12 +31,15 @@ _Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working
 - **Bouncy balls (G):** click to drop / drag to throw; gravity + bounces off every drawn item, ball–ball
   collisions, synthesized bounce sound; balls fall off the bottom of the view; Esc clears. Not saved.
   Per-ball bounciness: bottom "Next ball" bar (Clay/Tennis/Rubber/Super presets + slider, remembered).
+- **Cannon (K):** click to place/move; drag from it to aim (angle + power, dotted flight guide); click it /
+  Enter fires; ←→ angle, ↑↓ power. Bombs fly ballistically and delete the first item they hit (one undo
+  step), with explosion + synthesized boom; blasts push balls. Cannon shown only in the cannon tool. Not saved.
 - **Desktop app:** `Quick Sketch.app` (~10 MB, arm64, ad-hoc signed) + `.dmg`.
 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (116: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, storage)
+npm test               # vitest unit tests (120: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, storage)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}
@@ -64,11 +67,13 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
     `images.ts` (decoded-image registry: sync `get` for drawing, async `load`, downscale + content hash),
     `align.ts` (pure align offsets),
     `flow.ts` (pure flowchart logic: side points, elbow routing, re-routing, attach-side choice, word wrap),
-    `physics.ts` (ball toy: items → capsule colliders, spatial grid, sub-stepped gravity/bounce/roll).
+    `physics.ts` (ball toy: items → capsule colliders, spatial grid, sub-stepped gravity/bounce/roll),
+    `cannon.ts` (cannon toy: aim, launch, trajectory, swept bomb stepping; hits use `itemHitTest`).
 - `src/storage/` — `db.ts` (IndexedDB via `idb`: `sketches` + lightweight `summaries` stores),
   `sketches.ts` (`SketchManager`: debounced autosave, thumbnails, open/new/rename/delete).
 - `src/audio/pencil.ts` — Web Audio pencil synth (band-passed noise + crackle, driven by pen speed);
-  `src/audio/bounce.ts` — ball "tock" (pitch-dropping sine + noise click), rate-limited.
+  `src/audio/bounce.ts` — ball "tock" (pitch-dropping sine + noise click), rate-limited;
+  `src/audio/boom.ts` — cannon fire thump + explosion (closing low-pass noise + sine thud).
 - `src/ui/` + `src/App.tsx` — React shell (toolbars, menus, gallery, curve panel); `src/store.ts` — Zustand UI state.
 - `src-tauri/` (desktop branch) — Rust shell, `tauri.conf.json` (id `com.quicksketch.desktop`), icons
   (source: `app-icon.png`, regenerate with `npx tauri icon src-tauri/app-icon.png`, then delete the

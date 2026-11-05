@@ -2,6 +2,10 @@ import { visibleWorldRect } from './camera'
 import { buildItemGeometry, drawCurveProgress, drawItem, type Geometry } from './draw'
 import { itemBounds, rectsIntersect } from './geometry'
 import type { Ball } from './physics'
+import { CANNON_BARREL_PX, elevationDegrees } from './cannon'
+
+/** The cannon art is drawn with a 32 px barrel; scale it to the physics' barrel length. */
+const CANNON_SCALE = CANNON_BARREL_PX / 32
 import type { Affine } from './transform'
 import type { Camera, CurveItem, Rect, SceneItem } from './types'
 
@@ -31,6 +35,12 @@ export interface OverlayOptions {
   eraser?: { x: number; y: number; r: number } | null
   /** Bouncing balls (the physics toy), in world coordinates. */
   balls?: readonly Ball[]
+  /** Cannon toy, in screen CSS px; `path` is the dotted flight guide. */
+  cannon?: { x: number; y: number; angle: number; power: number; aiming: boolean; path: [number, number][] } | null
+  /** Bombs in flight (screen CSS px). */
+  bombs?: readonly { x: number; y: number; r: number }[]
+  /** Explosions (screen CSS px); `t` goes 0 → 1 over the blast's life. */
+  blasts?: readonly { x: number; y: number; t: number; seed: number }[]
   /** Extra items drawn as-is on top (flowchart drafts, connectors re-routed during a move). */
   extras?: readonly SceneItem[]
   /** Connection dots on a hovered box (screen px); `active` is the one under the pointer (-1 = none). */
@@ -172,6 +182,9 @@ export class Renderer {
         ctx.stroke()
       }
     }
+    if (o.cannon) drawCannon(ctx, o.cannon)
+    if (o.bombs) for (const b of o.bombs) drawBomb(ctx, b.x, b.y, b.r)
+    if (o.blasts) for (const b of o.blasts) drawBlast(ctx, b.x, b.y, b.t, b.seed)
     if (o.marquee) {
       const r = o.marquee
       ctx.fillStyle = 'rgba(25, 113, 194, 0.08)'
@@ -298,4 +311,139 @@ function drawBall(ctx: CanvasRenderingContext2D, b: Ball): void {
   ctx.arc(x, y, r, 0, Math.PI * 2)
   ctx.fillStyle = shade
   ctx.fill()
+}
+
+// ---- cannon toy (all in screen CSS px) ------------------------------------------
+
+function drawCannon(
+  ctx: CanvasRenderingContext2D,
+  c: { x: number; y: number; angle: number; power: number; aiming: boolean; path: [number, number][] },
+): void {
+  // Dotted flight guide, fading out along the way.
+  const n = c.path.length
+  c.path.forEach(([x, y], i) => {
+    if (i === 0) return
+    ctx.beginPath()
+    ctx.arc(x, y, 2, 0, Math.PI * 2)
+    ctx.fillStyle = `rgba(224, 49, 49, ${c.aiming ? 0.75 * (1 - i / (n + 4)) : 0.55})`
+    ctx.fill()
+  })
+
+  ctx.save()
+  ctx.translate(c.x, c.y)
+  ctx.scale(CANNON_SCALE, CANNON_SCALE)
+  // Carriage: a little wooden wedge under the wheel.
+  ctx.fillStyle = '#8a5a2b'
+  ctx.beginPath()
+  ctx.moveTo(-14, 11)
+  ctx.lineTo(14, 11)
+  ctx.lineTo(6, -2)
+  ctx.lineTo(-6, -2)
+  ctx.closePath()
+  ctx.fill()
+
+  // Barrel: dark iron, slightly wider at the back, with a rim at the muzzle.
+  ctx.save()
+  ctx.rotate(c.angle)
+  const grad = ctx.createLinearGradient(0, -7, 0, 7)
+  grad.addColorStop(0, '#6b6f76')
+  grad.addColorStop(0.45, '#2b2e33')
+  grad.addColorStop(1, '#16181b')
+  ctx.fillStyle = grad
+  ctx.beginPath()
+  ctx.moveTo(-8, -8)
+  ctx.lineTo(28, -5.5)
+  ctx.lineTo(28, 5.5)
+  ctx.lineTo(-8, 8)
+  ctx.arc(-8, 0, 8, Math.PI / 2, -Math.PI / 2)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillStyle = '#16181b'
+  ctx.fillRect(27, -7, 5, 14)
+  ctx.restore()
+
+  // Wheel with spokes.
+  ctx.strokeStyle = '#5c3a1a'
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  ctx.arc(0, 4, 9, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.lineWidth = 1.5
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 4
+    ctx.beginPath()
+    ctx.moveTo(Math.cos(a) * 8, 4 + Math.sin(a) * 8)
+    ctx.lineTo(-Math.cos(a) * 8, 4 - Math.sin(a) * 8)
+    ctx.stroke()
+  }
+  ctx.fillStyle = '#5c3a1a'
+  ctx.beginPath()
+  ctx.arc(0, 4, 2.5, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+
+  // Angle and power, under the cannon.
+  const label = `${elevationDegrees(c.angle)}°  ·  ${Math.round(c.power * 100)}%`
+  ctx.font = '600 11px system-ui, -apple-system, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'top'
+  const w = ctx.measureText(label).width + 12
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'
+  ctx.beginPath()
+  ctx.roundRect(c.x - w / 2, c.y + 22, w, 17, 6)
+  ctx.fill()
+  ctx.fillStyle = '#1e1e1e'
+  ctx.fillText(label, c.x, c.y + 25)
+}
+
+function drawBomb(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.fillStyle = '#1b1c1f'
+  ctx.fill()
+  ctx.beginPath()
+  ctx.arc(x - r * 0.35, y - r * 0.35, r * 0.3, 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)'
+  ctx.fill()
+  // Fuse spark, flickering.
+  const flick = 0.6 + Math.random() * 0.6
+  ctx.beginPath()
+  ctx.arc(x + r * 0.6, y - r * 1.05, r * 0.45 * flick, 0, Math.PI * 2)
+  ctx.fillStyle = Math.random() < 0.5 ? '#ffd43b' : '#ff922b'
+  ctx.fill()
+}
+
+/** Flash + fireball that grows and fades, sparks flying out, a smoke puff left behind. */
+function drawBlast(ctx: CanvasRenderingContext2D, x: number, y: number, t: number, seed: number): void {
+  const ease = 1 - (1 - t) ** 3
+  const r = 10 + 42 * ease
+  ctx.save()
+  // Smoke
+  ctx.globalAlpha = 0.45 * (1 - t)
+  ctx.fillStyle = '#868e96'
+  ctx.beginPath()
+  ctx.arc(x, y - 10 * t, r * 1.15, 0, Math.PI * 2)
+  ctx.fill()
+  // Fireball
+  ctx.globalAlpha = Math.max(0, 1 - t * 1.2)
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r)
+  g.addColorStop(0, '#fff3bf')
+  g.addColorStop(0.35, '#ffd43b')
+  g.addColorStop(0.7, '#ff6b00')
+  g.addColorStop(1, 'rgba(224, 49, 49, 0)')
+  ctx.fillStyle = g
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.fill()
+  // Sparks
+  ctx.globalAlpha = Math.max(0, 1 - t)
+  ctx.fillStyle = '#ff922b'
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + seed * 6.283
+    const d = (18 + 60 * (((seed * 97 + i * 0.37) % 1) * 0.6 + 0.4)) * ease
+    ctx.beginPath()
+    ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d + 30 * t * t, 2.2 * (1 - t) + 0.5, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
 }

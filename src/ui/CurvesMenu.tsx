@@ -92,7 +92,7 @@ export function CurvesMenu({ onAdd }: Props) {
           </label>
           <label className="menu-check curves-sound">
             <input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} />
-            🔊 Sounds (pencil & bouncing ball)
+            🔊 Sounds (pencil, balls & cannon)
           </label>
         </div>
       )}

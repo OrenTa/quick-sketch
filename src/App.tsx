@@ -7,6 +7,7 @@ import { isTypingTarget } from './engine/keys'
 import { saveAsset } from './storage/db'
 import type { Rect } from './engine/types'
 import { BounceSound } from './audio/bounce'
+import { BoomSound } from './audio/boom'
 import { PencilSound } from './audio/pencil'
 import { SketchManager, useSketchStore } from './storage/sketches'
 import { PALETTE, useAppStore } from './store'
@@ -37,6 +38,7 @@ export function App() {
   const pencilSoundOn = useAppStore((s) => s.pencilSound)
   const [pencil] = useState(() => new PencilSound())
   const [bounce] = useState(() => new BounceSound())
+  const [boom] = useState(() => new BoomSound())
 
   useEffect(() => {
     let mgr: SketchManager | null = null
@@ -56,6 +58,7 @@ export function App() {
       onDocumentChange: (kind) => mgr?.markDirty(kind),
       revealSound: pencil,
       ballSound: bounce,
+      cannonSound: boom,
     })
     mgr = new SketchManager(instance)
     setEngine(instance)
@@ -81,8 +84,9 @@ export function App() {
   useEffect(() => {
     pencil.enabled = pencilSoundOn
     bounce.enabled = pencilSoundOn
+    boom.enabled = pencilSoundOn
     if (!pencilSoundOn) pencil.stop()
-  }, [pencil, bounce, pencilSoundOn])
+  }, [pencil, bounce, boom, pencilSoundOn])
 
   // Keyboard shortcuts on the canvas are off while the gallery is open.
   useEffect(() => {
@@ -322,6 +326,11 @@ export function App() {
         <div className="hint">Click to drop a ball · drag and let go to throw · Esc clears</div>
       )}
       {tool === 'ball' && !capturing && !galleryOpen && <BallBar />}
+      {tool === 'cannon' && !capturing && (
+        <div className="hint">
+          Click to place the cannon · drag from it to aim · click it or press Enter to fire · ←→ angle · ↑↓ power
+        </div>
+      )}
       <div className="bar bar-bottom" onPointerDown={keepCanvasFocus}>
         <button title="Undo (⌘Z)" disabled={!canUndo} onClick={() => engine?.undo()}>
           <UndoIcon />

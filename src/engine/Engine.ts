@@ -2,6 +2,21 @@ import { alignOffsets, type AlignEdge } from './align'
 import { newId } from './id'
 import { fitRect, screenToWorld, visibleWorldRect, worldToScreen, zoomAt } from './camera'
 import { PhysicsWorld, itemColliders, type Ball } from './physics'
+import {
+  BLAST_MS,
+  BOMB_GRAVITY_PX,
+  BOMB_RADIUS_PX,
+  CANNON_GRAB_PX,
+  aimAt,
+  clampPower,
+  launchVelocity,
+  muzzle,
+  stepBomb,
+  trajectory,
+  type Blast,
+  type Bomb,
+  type Cannon,
+} from './cannon'
 import { CURVES, curveGeometry, type CurveParams } from './curves'
 import { LINE_HEIGHT, fitNodeHeight, fontSizeFor, labelFontSize, measureLabel, measureText } from './draw'
 import {
@@ -95,6 +110,8 @@ export interface EngineHooks {
   onDocumentChange?(kind: 'items' | 'camera'): void
   /** Bounce sound for the ball toy: intensity 0–1, pitch ~1. */
   ballSound?: { bounce(intensity: number, pitch: number): void }
+  /** Cannon toy sounds: firing and a bomb blowing something up. */
+  cannonSound?: { fire(): void; boom(): void }
   /** Sound played while a curve draws itself (driven by the pen tip's speed). */
   revealSound?: {
     start(): void
@@ -210,6 +227,19 @@ export class Engine {
   private ballColor = 0
   /** Ball being held (click-and-drag throws it). */
   private held: { pointerId: number; ball: Ball; samples: [t: number, x: number, y: number][] } | null = null
+  /** Cannon toy (not saved): shown while the cannon tool is active. */
+  private cannon: Cannon | null = null
+  /** Dragging from the cannon aims it; a click without moving fires. */
+  private aiming: { pointerId: number; start: [number, number]; moved: boolean } | null = null
+  private overCannon = false
+  /** Show the whole flight path until this time (after aiming with the keys). */
+  private aimGuideUntil = 0
+  private bombs: Bomb[] = []
+  private blasts: Blast[] = []
+  private bombId = 0
+  private lastBombTime = 0
+  /** Items + bounds a bomb can hit; rebuilt after the scene changes. */
+  private targets: { item: SceneItem; b: Rect }[] | null = null
   /** Box whose connection dots are showing (pointer is on or near it). */
   private hoverNodeId: string | null = null
   private selected = new Set<string>()
@@ -246,6 +276,7 @@ export class Engine {
     this.renderer = new Renderer(canvas)
     this.scene.onChange = () => {
       this.collidersDirty = true // balls bounce off the drawing as it is now
+      this.targets = null // ...and bombs blow up the drawing as it is now
       // Stop animating a curve that was undone, edited or erased.
       if (this.reveal && !this.scene.getItems().includes(this.reveal.item)) this.endReveal()
       // Undo/redo/erase can remove selected items; drop ids that no longer exist.
@@ -303,6 +334,8 @@ export class Engine {
 
   setTool(tool: Tool): void {
     this.tool = tool
+    this.aiming = null
+    this.overCannon = false
     if (tool !== 'select') this.setSelection([])
     this.updateCursor()
   }
@@ -459,6 +492,10 @@ export class Engine {
     this.selected = new Set()
     this.held = null
     this.physics.balls = [] // balls belong to the moment, not the sketch
+    this.cannon = null
+    this.aiming = null
+    this.bombs = []
+    this.blasts = []
     this.camera = camera ?? { x: this.width / 2, y: this.height / 2, zoom: 1 }
     // Free the previous sketch's pictures and start loading this one's (off-screen ones too,
     // so exports and copies have them).
@@ -847,7 +884,8 @@ export class Engine {
       this.editing !== null ||
       this.selecting !== null ||
       this.flow !== null ||
-      this.held !== null
+      this.held !== null ||
+      this.aiming !== null
     )
   }
 
@@ -939,6 +977,21 @@ export class Engine {
       return
     }
 
+    if (this.tool === 'cannon') {
+      if (this.cannon && this.isOverCannon(sx, sy)) {
+        // Grab the cannon: drag to aim, or just click to fire.
+        this.aiming = { pointerId: e.pointerId, start: [sx, sy], moved: false }
+        this.canvas.setPointerCapture(e.pointerId)
+      } else {
+        // Place the cannon here (or move it), keeping its aim.
+        this.cannon = { angle: -Math.PI / 4, power: 0.6, ...this.cannon, x: wx, y: wy }
+        this.overCannon = true
+        this.updateCursor()
+      }
+      this.requestRender()
+      return
+    }
+
     if (this.tool === 'eraser') {
       this.erasing = { pointerId: e.pointerId, ids: new Set(), last: [wx, wy] }
       this.canvas.setPointerCapture(e.pointerId)
@@ -976,6 +1029,20 @@ export class Engine {
     if (this.selecting && e.pointerId === this.selecting.pointerId) {
       this.updateSelectGesture(e)
       return
+    }
+    if (this.aiming && e.pointerId === this.aiming.pointerId && this.cannon) {
+      const [sx, sy] = this.local(e)
+      if (Math.hypot(sx - this.aiming.start[0], sy - this.aiming.start[1]) > 4) this.aiming.moved = true
+      if (this.aiming.moved) Object.assign(this.cannon, aimAt(this.cannon, ...screenToWorld(this.camera, sx, sy), this.camera.zoom))
+      this.requestRender()
+      return
+    }
+    if (this.tool === 'cannon' && this.cannon && !this.busy) {
+      const over = this.isOverCannon(...this.local(e))
+      if (over !== this.overCannon) {
+        this.overCannon = over
+        this.updateCursor()
+      }
     }
     if (this.held && e.pointerId === this.held.pointerId) {
       const [wx, wy] = screenToWorld(this.camera, ...this.local(e))
@@ -1099,6 +1166,13 @@ export class Engine {
     }
     if (this.flow && e.pointerId === this.flow.pointerId) {
       this.endFlowGesture()
+      return
+    }
+    if (this.aiming && e.pointerId === this.aiming.pointerId) {
+      const { moved } = this.aiming
+      this.aiming = null
+      if (!moved) this.fireCannon()
+      this.requestRender()
       return
     }
     if (this.held && e.pointerId === this.held.pointerId) {
@@ -1541,9 +1615,29 @@ export class Engine {
     const mod = e.metaKey || e.ctrlKey
     const key = e.key.toLowerCase()
 
-    if (key === 'escape' && this.physics.balls.length && !this.held) {
-      this.physics.balls = [] // Esc clears the balls
+    if (key === 'escape' && (this.physics.balls.length || this.bombs.length) && !this.held) {
+      this.physics.balls = [] // Esc clears the balls and bombs in flight
+      this.bombs = []
       this.requestRender()
+    }
+    // Cannon: ←/→ turn the barrel, ↑/↓ change the power, Enter fires.
+    if (this.tool === 'cannon' && this.cannon && !mod && !this.busy) {
+      const turn = ((e.shiftKey ? 10 : 2) * Math.PI) / 180
+      const c = this.cannon
+      const actions: Record<string, () => void> = {
+        arrowleft: () => (c.angle -= turn),
+        arrowright: () => (c.angle += turn),
+        arrowup: () => (c.power = clampPower(c.power + (e.shiftKey ? 0.2 : 0.05))),
+        arrowdown: () => (c.power = clampPower(c.power - (e.shiftKey ? 0.2 : 0.05))),
+        enter: () => this.fireCannon(),
+      }
+      if (actions[key]) {
+        actions[key]()
+        this.aimGuideUntil = performance.now() + 1200 // show the full flight while adjusting
+        e.preventDefault()
+        this.requestRender()
+        return
+      }
     }
     if (this.capture && key === 'escape') {
       e.preventDefault()
@@ -1706,7 +1800,109 @@ export class Engine {
     )
   }
 
+  // ---- cannon toy --------------------------------------------------------------
+
+  private isOverCannon(sx: number, sy: number): boolean {
+    if (!this.cannon) return false
+    const [cx, cy] = worldToScreen(this.camera, this.cannon.x, this.cannon.y)
+    return Math.hypot(sx - cx, sy - cy) <= CANNON_GRAB_PX
+  }
+
+  private fireCannon(): void {
+    const c = this.cannon
+    if (!c) return
+    const zoom = this.camera.zoom
+    const [x, y] = muzzle(c, zoom)
+    const [vx, vy] = launchVelocity(c, zoom)
+    if (this.bombs.length >= 20) this.bombs.shift()
+    this.bombs.push({ id: this.bombId++, x, y, vx, vy, r: BOMB_RADIUS_PX / zoom })
+    this.hooks.cannonSound?.fire()
+    this.requestRender()
+  }
+
+  /** The item a bomb at (x, y) touches, topmost first. */
+  private bombTarget(x: number, y: number, r: number): string | null {
+    this.targets ??= this.scene.getItems().map((item) => ({ item, b: itemBounds(item) }))
+    for (let i = this.targets.length - 1; i >= 0; i--) {
+      const { item, b } = this.targets[i]
+      if (x < b.minX - r || x > b.maxX + r || y < b.minY - r || y > b.maxY + r) continue
+      if (this.editing && this.editing.item.id === item.id) continue
+      if (itemHitTest(item, x, y, r)) return item.id
+    }
+    return null
+  }
+
+  /** Fly the bombs to now; a bomb that touches an item blows it up (one undo step per frame). */
+  private stepBombs(now: number): void {
+    const dt = this.lastBombTime ? Math.min(0.05, (now - this.lastBombTime) / 1000) : 0
+    this.lastBombTime = now
+    const zoom = this.camera.zoom
+    const g = BOMB_GRAVITY_PX / zoom
+    const view = visibleWorldRect(this.camera, this.width, this.height)
+    const margin = view.maxX - view.minX
+    const hits = new Set<string>()
+    const flying: Bomb[] = []
+    for (const b of this.bombs) {
+      const id = stepBomb(b, dt, g, (x, y, r) => this.bombTarget(x, y, r))
+      if (id !== null) {
+        hits.add(id)
+        this.explode(b.x, b.y, now)
+      } else if (b.y - b.r <= view.maxY && b.x >= view.minX - margin && b.x <= view.maxX + margin) {
+        flying.push(b)
+      }
+    }
+    this.bombs = flying
+    if (hits.size) {
+      this.hooks.cannonSound?.boom()
+      this.scene.removeItems(this.withAttached(hits)) // a box takes its arrows with it
+    }
+  }
+
+  private explode(x: number, y: number, now: number): void {
+    this.blasts.push({ x, y, start: now, seed: Math.random() })
+    // Nearby balls get blown away.
+    const reach = 90 / this.camera.zoom
+    for (const ball of this.physics.balls) {
+      const dx = ball.x - x
+      const dy = ball.y - y
+      const d = Math.hypot(dx, dy)
+      if (ball.held || d > reach) continue
+      const kick = ((1 - d / reach) * 1400) / this.camera.zoom
+      ball.vx += (dx / (d || 1)) * kick
+      ball.vy += (dy / (d || 1)) * kick - kick * 0.3
+    }
+  }
+
+  /** Cannon, bombs and explosions in screen px for the renderer. */
+  private cannonOverlay(now: number) {
+    const cam = this.camera
+    const c = this.cannon && this.tool === 'cannon' ? this.cannon : null
+    let cannon = null
+    if (c) {
+      const [x, y] = worldToScreen(cam, c.x, c.y)
+      // While aiming, show the whole flight; otherwise just the first stretch.
+      const aiming = !!this.aiming?.moved || now < this.aimGuideUntil
+      const path = trajectory(c, cam.zoom, aiming ? 2.5 : 0.28).map((p) => worldToScreen(cam, ...p))
+      cannon = { x, y, angle: c.angle, power: c.power, aiming, path }
+    }
+    this.blasts = this.blasts.filter((b) => now - b.start < BLAST_MS)
+    return {
+      cannon,
+      bombs: this.bombs.map((b) => {
+        const [x, y] = worldToScreen(cam, b.x, b.y)
+        return { x, y, r: b.r * cam.zoom }
+      }),
+      blasts: this.blasts.map((b) => {
+        const [x, y] = worldToScreen(cam, b.x, b.y)
+        return { x, y, t: (now - b.start) / BLAST_MS, seed: b.seed }
+      }),
+    }
+  }
+
   private renderNow(): void {
+    const now = performance.now()
+    if (this.bombs.length) this.stepBombs(now)
+    else this.lastBombTime = 0
     if (this.physics.balls.length) this.stepPhysics()
     let revealProgress: number | null = null
     if (this.reveal) {
@@ -1782,7 +1978,9 @@ export class Engine {
       capture: this.capture ? { rect: this.captureScreenRect() } : null,
       reveal: revealProgress !== null ? { item: this.reveal!.item, progress: revealProgress } : null,
       balls: this.physics.balls,
+      ...this.cannonOverlay(now),
     })
+    if (this.bombs.length || this.blasts.length || (this.tool === 'cannon' && now < this.aimGuideUntil + 50)) this.requestRender()
     if (revealProgress !== null) this.requestRender() // next animation frame
     if (this.physics.balls.length) this.requestRender()
     else this.lastPhysicsTime = 0
@@ -1866,7 +2064,9 @@ export class Engine {
               ? 'text'
               : this.tool === 'select'
                 ? 'default'
-                : 'crosshair'
+                : this.tool === 'cannon' && (this.overCannon || this.aiming)
+                  ? 'pointer'
+                  : 'crosshair'
     this.requestRender()
   }
 

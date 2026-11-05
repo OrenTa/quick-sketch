@@ -230,6 +230,14 @@ export const BallIcon = () => (
   </Icon>
 )
 
+export const CannonIcon = () => (
+  <Icon>
+    <path d="M5 14 17 6l2 3-11 9" />
+    <circle cx="8" cy="17" r="3" />
+    <path d="M20 3l1-1M21 6h1.5M18 2.5V1" />
+  </Icon>
+)
+
 /* Align: a guide line on one edge with two bars of different lengths touching it. */
 export const AlignLeftIcon = () => (
   <Icon>

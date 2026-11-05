@@ -111,7 +111,7 @@ export interface ConnectorItem extends ItemBase {
 
 export type SceneItem = StrokeItem | ShapeItem | TextItem | CurveItem | ImageItem | NodeItem | ConnectorItem
 
-export type Tool = 'select' | 'pen' | ShapeKind | 'text' | 'node' | 'ball' | 'eraser'
+export type Tool = 'select' | 'pen' | ShapeKind | 'text' | 'node' | 'ball' | 'cannon' | 'eraser'
 
 export const SHAPE_KINDS: readonly ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse']
 
