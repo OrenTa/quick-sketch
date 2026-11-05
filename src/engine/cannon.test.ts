@@ -1,21 +1,27 @@
 import { describe, expect, it } from 'vitest'
 import {
   AIM_FULL_PX,
+  CANNON_FOOT_PX,
+  PLANE_HALF_LEN_PX,
   BOMB_GRAVITY_PX,
   CANNON_BARREL_PX,
   MAX_SPEED_PX,
   MIN_POWER,
   aimAt,
   elevationDegrees,
+  fallCannon,
+  planeHit,
+  stepPlane,
   launchVelocity,
   muzzle,
   stepBomb,
   trajectory,
   type Bomb,
   type Cannon,
+  type Plane,
 } from './cannon'
 
-const cannon: Cannon = { x: 0, y: 0, angle: -Math.PI / 4, power: 1 }
+const cannon: Cannon = { x: 0, y: 0, angle: -Math.PI / 4, power: 1, falling: false, vy: 0 }
 
 describe('cannon', () => {
   it('fires from the end of the barrel along the barrel', () => {
@@ -62,5 +68,34 @@ describe('cannon', () => {
     const miss: Bomb = { id: 2, x: 0, y: 0, vx: 100, vy: 0, r: 3 }
     expect(stepBomb(miss, 0.1, 1000, () => null)).toBeNull()
     expect(miss.vy).toBeCloseTo(100) // gravity accelerated it
+  })
+
+  it('drops onto the surface below and stops there', () => {
+    const c: Cannon = { ...cannon, x: 0, y: 0, falling: true, vy: 0 }
+    const ledgeY = 300 // a thin horizontal line under the cannon
+    const solid = (_x: number, y: number, r: number) => Math.abs(y - ledgeY) <= 1 + r
+    for (let i = 0; i < 200 && c.falling; i++) fallCannon(c, 1 / 60, 1500, 1, 10000, solid)
+    expect(c.falling).toBe(false)
+    expect(c.y + CANNON_FOOT_PX).toBeGreaterThanOrEqual(ledgeY - 2)
+    expect(c.y + CANNON_FOOT_PX).toBeLessThanOrEqual(ledgeY)
+    // Nothing below: lands on the floor instead.
+    const d: Cannon = { ...cannon, y: 0, falling: true, vy: 0 }
+    for (let i = 0; i < 200 && d.falling; i++) fallCannon(d, 1 / 60, 1500, 1, 500, () => false)
+    expect(d.y + CANNON_FOOT_PX).toBeCloseTo(500, 0)
+  })
+
+  it('planes fly right, can be hit, then fall nose-down', () => {
+    const p: Plane = { id: 1, x: 0, y: 100, baseY: 100, vx: 150, vy: 0, t: 0, phase: 0, angle: 0, down: false, trail: [] }
+    stepPlane(p, 1, 1500, 10)
+    expect(p.x).toBe(150)
+    expect(Math.abs(p.y - 100)).toBeLessThanOrEqual(10)
+    expect(planeHit(p, p.x + PLANE_HALF_LEN_PX, p.y, 2, 1)).toBe(true)
+    expect(planeHit(p, p.x, p.y + 40, 2, 1)).toBe(false)
+    p.down = true
+    expect(planeHit(p, p.x, p.y, 2, 1)).toBe(false) // already going down
+    const y0 = p.y
+    stepPlane(p, 0.5, 1500, 10)
+    expect(p.y).toBeGreaterThan(y0)
+    expect(p.angle).toBeGreaterThan(0)
   })
 })

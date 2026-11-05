@@ -2,14 +2,13 @@ import { visibleWorldRect } from './camera'
 import { buildItemGeometry, drawCurveProgress, drawItem, type Geometry } from './draw'
 import { itemBounds, rectsIntersect } from './geometry'
 import type { Ball } from './physics'
-import { CANNON_BARREL_PX, elevationDegrees } from './cannon'
-
-/** The cannon art is drawn with a 32 px barrel; scale it to the physics' barrel length. */
-const CANNON_SCALE = CANNON_BARREL_PX / 32
+import { CANNON_SCALE, PLANE_SCALE, elevationDegrees } from './cannon'
 import type { Affine } from './transform'
 import type { Camera, CurveItem, Rect, SceneItem } from './types'
 
 const BACKGROUND = '#fbfbfa'
+/** Line color for the toy drawings (cannon, planes). */
+const SKETCH_INK = '#1e1e1e'
 const GRID_DOT = '#d6d5d0'
 const GRID_STEP = 24 // world units
 const MIN_GRID_SCREEN_STEP = 12 // CSS px; coarsen the grid when zoomed out
@@ -36,7 +35,9 @@ export interface OverlayOptions {
   /** Bouncing balls (the physics toy), in world coordinates. */
   balls?: readonly Ball[]
   /** Cannon toy, in screen CSS px; `path` is the dotted flight guide. */
-  cannon?: { x: number; y: number; angle: number; power: number; aiming: boolean; path: [number, number][] } | null
+  cannon?: { x: number; y: number; angle: number; power: number; aiming: boolean; path: [number, number][]; score: number } | null
+  /** Planes to shoot down (screen CSS px). */
+  planes?: readonly { x: number; y: number; angle: number; t: number; down: boolean; trail: [number, number][] }[]
   /** Bombs in flight (screen CSS px). */
   bombs?: readonly { x: number; y: number; r: number }[]
   /** Explosions (screen CSS px); `t` goes 0 → 1 over the blast's life. */
@@ -182,6 +183,7 @@ export class Renderer {
         ctx.stroke()
       }
     }
+    if (o.planes) for (const p of o.planes) drawPlane(ctx, p)
     if (o.cannon) drawCannon(ctx, o.cannon)
     if (o.bombs) for (const b of o.bombs) drawBomb(ctx, b.x, b.y, b.r)
     if (o.blasts) for (const b of o.blasts) drawBlast(ctx, b.x, b.y, b.t, b.seed)
@@ -317,7 +319,7 @@ function drawBall(ctx: CanvasRenderingContext2D, b: Ball): void {
 
 function drawCannon(
   ctx: CanvasRenderingContext2D,
-  c: { x: number; y: number; angle: number; power: number; aiming: boolean; path: [number, number][] },
+  c: { x: number; y: number; angle: number; power: number; aiming: boolean; path: [number, number][]; score: number },
 ): void {
   // Dotted flight guide, fading out along the way.
   const n = c.path.length
@@ -329,61 +331,56 @@ function drawCannon(
     ctx.fill()
   })
 
+  // A simple line drawing, like the rest of the sketch.
   ctx.save()
   ctx.translate(c.x, c.y)
   ctx.scale(CANNON_SCALE, CANNON_SCALE)
-  // Carriage: a little wooden wedge under the wheel.
-  ctx.fillStyle = '#8a5a2b'
-  ctx.beginPath()
-  ctx.moveTo(-14, 11)
-  ctx.lineTo(14, 11)
-  ctx.lineTo(6, -2)
-  ctx.lineTo(-6, -2)
-  ctx.closePath()
-  ctx.fill()
-
-  // Barrel: dark iron, slightly wider at the back, with a rim at the muzzle.
+  ctx.strokeStyle = SKETCH_INK
+  ctx.lineWidth = 2 / CANNON_SCALE
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  // Barrel: a tapered tube with a rounded back and a rim at the muzzle.
   ctx.save()
   ctx.rotate(c.angle)
-  const grad = ctx.createLinearGradient(0, -7, 0, 7)
-  grad.addColorStop(0, '#6b6f76')
-  grad.addColorStop(0.45, '#2b2e33')
-  grad.addColorStop(1, '#16181b')
-  ctx.fillStyle = grad
   ctx.beginPath()
-  ctx.moveTo(-8, -8)
-  ctx.lineTo(28, -5.5)
-  ctx.lineTo(28, 5.5)
-  ctx.lineTo(-8, 8)
-  ctx.arc(-8, 0, 8, Math.PI / 2, -Math.PI / 2)
+  ctx.moveTo(-6, -7)
+  ctx.lineTo(28, -5)
+  ctx.lineTo(28, 5)
+  ctx.lineTo(-6, 7)
+  ctx.arc(-6, 0, 7, Math.PI / 2, -Math.PI / 2)
   ctx.closePath()
-  ctx.fill()
-  ctx.fillStyle = '#16181b'
-  ctx.fillRect(27, -7, 5, 14)
+  ctx.fillStyle = BACKGROUND
+  ctx.fill() // paper-colored inside so the wheel line doesn't show through
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(28, -7)
+  ctx.lineTo(28, 7)
+  ctx.moveTo(32, -7)
+  ctx.lineTo(32, 7)
+  ctx.moveTo(28, -7)
+  ctx.lineTo(32, -7)
+  ctx.moveTo(28, 7)
+  ctx.lineTo(32, 7)
+  ctx.stroke()
   ctx.restore()
-
   // Wheel with spokes.
-  ctx.strokeStyle = '#5c3a1a'
-  ctx.lineWidth = 3
   ctx.beginPath()
   ctx.arc(0, 4, 9, 0, Math.PI * 2)
-  ctx.stroke()
-  ctx.lineWidth = 1.5
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 4
-    ctx.beginPath()
-    ctx.moveTo(Math.cos(a) * 8, 4 + Math.sin(a) * 8)
-    ctx.lineTo(-Math.cos(a) * 8, 4 - Math.sin(a) * 8)
-    ctx.stroke()
-  }
-  ctx.fillStyle = '#5c3a1a'
-  ctx.beginPath()
-  ctx.arc(0, 4, 2.5, 0, Math.PI * 2)
+  ctx.fillStyle = BACKGROUND
   ctx.fill()
+  ctx.stroke()
+  ctx.beginPath()
+  for (let i = 0; i < 3; i++) {
+    const a = (i * Math.PI) / 3 + Math.PI / 6
+    ctx.moveTo(Math.cos(a) * 9, 4 + Math.sin(a) * 9)
+    ctx.lineTo(-Math.cos(a) * 9, 4 - Math.sin(a) * 9)
+  }
+  ctx.stroke()
   ctx.restore()
 
-  // Angle and power, under the cannon.
-  const label = `${elevationDegrees(c.angle)}°  ·  ${Math.round(c.power * 100)}%`
+  // Angle, power and planes shot down, under the cannon.
+  const score = c.score ? `  ·  ✈ ${c.score}` : ''
+  const label = `${elevationDegrees(c.angle)}°  ·  ${Math.round(c.power * 100)}%${score}`
   ctx.font = '600 11px system-ui, -apple-system, sans-serif'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'top'
@@ -392,8 +389,65 @@ function drawCannon(
   ctx.beginPath()
   ctx.roundRect(c.x - w / 2, c.y + 22, w, 17, 6)
   ctx.fill()
-  ctx.fillStyle = '#1e1e1e'
+  ctx.fillStyle = SKETCH_INK
   ctx.fillText(label, c.x, c.y + 25)
+}
+
+/** A little line-drawn propeller plane flying right; smoke trail and a spin when shot down. */
+function drawPlane(
+  ctx: CanvasRenderingContext2D,
+  p: { x: number; y: number; angle: number; t: number; down: boolean; trail: [number, number][] },
+): void {
+  if (p.down) {
+    p.trail.forEach(([x, y], i) => {
+      const k = i / p.trail.length
+      ctx.beginPath()
+      ctx.arc(x - 6, y, 3 + 5 * (1 - k), 0, Math.PI * 2)
+      ctx.fillStyle = `rgba(134, 142, 150, ${0.35 * k})`
+      ctx.fill()
+    })
+  }
+  ctx.save()
+  ctx.translate(p.x, p.y)
+  ctx.rotate(p.angle)
+  ctx.scale(PLANE_SCALE, PLANE_SCALE)
+  ctx.strokeStyle = p.down ? '#e03131' : SKETCH_INK
+  ctx.lineWidth = 1.8 / PLANE_SCALE
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.fillStyle = BACKGROUND
+  // Body: rounded nose on the right, tapering to the tail on the left.
+  ctx.beginPath()
+  ctx.moveTo(-18, -2)
+  ctx.quadraticCurveTo(4, -6, 14, -4)
+  ctx.quadraticCurveTo(19, 0, 14, 4)
+  ctx.quadraticCurveTo(0, 5, -18, 1)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  ctx.beginPath()
+  // Tail fin
+  ctx.moveTo(-18, -2)
+  ctx.lineTo(-20, -9)
+  ctx.lineTo(-13, -3)
+  // Wing (seen from the side, a bit below the middle)
+  ctx.moveTo(-4, 2)
+  ctx.lineTo(4, 2)
+  ctx.lineTo(-1, 9)
+  ctx.lineTo(-8, 9)
+  ctx.closePath()
+  // Window
+  ctx.moveTo(9, -3)
+  ctx.lineTo(9, 0)
+  ctx.lineTo(13, 0)
+  ctx.stroke()
+  // Spinning propeller: a vertical line whose length flickers.
+  const blade = 7 * Math.abs(Math.cos(p.t * 40))
+  ctx.beginPath()
+  ctx.moveTo(19, -blade)
+  ctx.lineTo(19, blade)
+  ctx.stroke()
+  ctx.restore()
 }
 
 function drawBomb(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {

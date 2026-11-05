@@ -25,6 +25,9 @@ export interface Cannon {
   angle: number
   /** 0–1, maps to MIN_SPEED_PX…MAX_SPEED_PX. */
   power: number
+  /** Dropping onto the surface below (world units / s while falling). */
+  falling: boolean
+  vy: number
 }
 
 export interface Bomb {
@@ -46,6 +49,92 @@ export interface Blast {
 }
 
 export const BLAST_MS = 550
+
+/** The cannon art is drawn for a 32 px barrel; everything scales with the real barrel length. */
+export const CANNON_SCALE = CANNON_BARREL_PX / 32
+/** From the axle down to the bottom of the wheel (screen px): where the cannon touches the ground. */
+export const CANNON_FOOT_PX = 13 * CANNON_SCALE
+const CANNON_HALF_BASE_PX = 7 * CANNON_SCALE
+
+/**
+ * Let a falling cannon drop under gravity until its wheel touches something `solid`
+ * (or `floorY`, the ground at the bottom of the view). Moves at most 2 screen px per check
+ * so it can't fall through a thin line.
+ */
+export function fallCannon(
+  c: Cannon,
+  dt: number,
+  g: number,
+  zoom: number,
+  floorY: number,
+  solid: (x: number, y: number, r: number) => boolean,
+): void {
+  if (!c.falling) return
+  const foot = CANNON_FOOT_PX / zoom
+  const half = CANNON_HALF_BASE_PX / zoom
+  const r = 1 / zoom
+  const touching = () => c.y + foot >= floorY || [-half, 0, half].some((dx) => solid(c.x + dx, c.y + foot, r))
+  const land = () => {
+    if (c.y + foot > floorY) c.y = floorY - foot // stand exactly on the floor
+    c.falling = false
+    c.vy = 0
+  }
+  if (touching()) return land()
+  c.vy += g * dt
+  let move = c.vy * dt
+  const step = 2 / zoom
+  while (move > 0) {
+    const d = Math.min(step, move)
+    c.y += d
+    move -= d
+    if (touching()) return land()
+  }
+}
+
+// ---- planes to shoot down ------------------------------------------------------
+
+/** The plane art is drawn ~40 px long; this scales it (and its hit box). */
+export const PLANE_SCALE = 1.3
+export const PLANE_HALF_LEN_PX = 20 * PLANE_SCALE
+export const PLANE_HALF_HEIGHT_PX = 9 * PLANE_SCALE
+
+export interface Plane {
+  id: number
+  x: number
+  y: number
+  /** Cruising height; the plane bobs gently around it. */
+  baseY: number
+  vx: number
+  vy: number
+  /** Seconds alive (drives the bobbing and the propeller). */
+  t: number
+  phase: number
+  /** Nose angle (radians, clockwise); dips while going down. */
+  angle: number
+  /** Shot down: falling with a smoke trail. */
+  down: boolean
+  /** Recent positions while going down, for the smoke. */
+  trail: [number, number][]
+}
+
+/** True if a bomb (circle at x, y with radius r) touches a flying plane. All world units. */
+export function planeHit(p: Plane, x: number, y: number, r: number, zoom: number): boolean {
+  if (p.down) return false
+  return Math.abs(x - p.x) * zoom <= PLANE_HALF_LEN_PX + r * zoom && Math.abs(y - p.y) * zoom <= PLANE_HALF_HEIGHT_PX + r * zoom
+}
+
+/** Fly (or fall) for `dt` seconds. `bob` is the bobbing amplitude, `g` gravity (world units). */
+export function stepPlane(p: Plane, dt: number, g: number, bob: number): void {
+  p.t += dt
+  p.x += p.vx * dt
+  if (!p.down) {
+    p.y = p.baseY + Math.sin(p.t * 1.6 + p.phase) * bob
+    return
+  }
+  p.vy += g * dt
+  p.y += p.vy * dt
+  p.angle = Math.min(Math.PI * 0.45, p.angle + dt * 2.2) // nose dives
+}
 
 export function clampPower(p: number): number {
   return Math.min(1, Math.max(MIN_POWER, p))

@@ -31,7 +31,9 @@ _Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working
 - **Bouncy balls (G):** click to drop / drag to throw; gravity + bounces off every drawn item, ball–ball
   collisions, synthesized bounce sound; balls fall off the bottom of the view; Esc clears. Not saved.
   Per-ball bounciness: bottom "Next ball" bar (Clay/Tennis/Rubber/Super presets + slider, remembered).
-- **Cannon (K):** click to place/move; drag from it to aim (angle + power, dotted flight guide); click it /
+- **Cannon (K):** line-drawn; click to place/move — it falls onto the surface below (or a ground line
+  above the bottom bar), re-falls when its support is deleted. Planes fly left→right while it's out;
+  bombs shoot them down (spiral + smoke, ✈ score in the cannon label). Drag from it to aim (angle + power, dotted flight guide); click it /
   Enter fires; ←→ angle, ↑↓ power. Bombs fly ballistically and delete the first item they hit (one undo
   step), with explosion + synthesized boom; blasts push balls. Cannon shown only in the cannon tool. Not saved.
 - **Desktop app:** `Quick Sketch.app` (~10 MB, arm64, ad-hoc signed) + `.dmg`.
@@ -39,7 +41,7 @@ _Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (120: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, storage)
+npm test               # vitest unit tests (122: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, storage)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}

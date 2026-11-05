@@ -9,13 +9,17 @@ import {
   CANNON_GRAB_PX,
   aimAt,
   clampPower,
+  fallCannon,
   launchVelocity,
   muzzle,
+  planeHit,
   stepBomb,
+  stepPlane,
   trajectory,
   type Blast,
   type Bomb,
   type Cannon,
+  type Plane,
 } from './cannon'
 import { CURVES, curveGeometry, type CurveParams } from './curves'
 import { LINE_HEIGHT, fitNodeHeight, fontSizeFor, labelFontSize, measureLabel, measureText } from './draw'
@@ -237,7 +241,11 @@ export class Engine {
   private bombs: Bomb[] = []
   private blasts: Blast[] = []
   private bombId = 0
-  private lastBombTime = 0
+  private lastToyTime = 0
+  /** Little planes crossing the sky while the cannon is out. */
+  private planes: Plane[] = []
+  private nextPlaneAt = 0
+  private planesDown = 0
   /** Items + bounds a bomb can hit; rebuilt after the scene changes. */
   private targets: { item: SceneItem; b: Rect }[] | null = null
   /** Box whose connection dots are showing (pointer is on or near it). */
@@ -277,6 +285,7 @@ export class Engine {
     this.scene.onChange = () => {
       this.collidersDirty = true // balls bounce off the drawing as it is now
       this.targets = null // ...and bombs blow up the drawing as it is now
+      if (this.cannon) this.cannon.falling = true // its ground may be gone: drop if nothing is under it
       // Stop animating a curve that was undone, edited or erased.
       if (this.reveal && !this.scene.getItems().includes(this.reveal.item)) this.endReveal()
       // Undo/redo/erase can remove selected items; drop ids that no longer exist.
@@ -496,6 +505,8 @@ export class Engine {
     this.aiming = null
     this.bombs = []
     this.blasts = []
+    this.planes = []
+    this.planesDown = 0
     this.camera = camera ?? { x: this.width / 2, y: this.height / 2, zoom: 1 }
     // Free the previous sketch's pictures and start loading this one's (off-screen ones too,
     // so exports and copies have them).
@@ -984,7 +995,8 @@ export class Engine {
         this.canvas.setPointerCapture(e.pointerId)
       } else {
         // Place the cannon here (or move it), keeping its aim.
-        this.cannon = { angle: -Math.PI / 4, power: 0.6, ...this.cannon, x: wx, y: wy }
+        this.cannon = { angle: -Math.PI / 4, power: 0.6, ...this.cannon, x: wx, y: wy, falling: true, vy: 0 }
+        this.nextPlaneAt = Math.max(this.nextPlaneAt, performance.now() + 1200)
         this.overCannon = true
         this.updateCursor()
       }
@@ -1832,30 +1844,72 @@ export class Engine {
     return null
   }
 
-  /** Fly the bombs to now; a bomb that touches an item blows it up (one undo step per frame). */
-  private stepBombs(now: number): void {
-    const dt = this.lastBombTime ? Math.min(0.05, (now - this.lastBombTime) / 1000) : 0
-    this.lastBombTime = now
+  private get cannonOut(): boolean {
+    return this.tool === 'cannon' && this.cannon !== null
+  }
+
+  /**
+   * Advance the cannon toys to now: the cannon dropping onto its ground, planes flying (or
+   * falling), and bombs — a bomb that touches a plane shoots it down; one that touches a drawn
+   * item blows the item up (one undo step per frame).
+   */
+  private stepCannonToys(now: number): void {
+    const dt = this.lastToyTime ? Math.min(0.05, (now - this.lastToyTime) / 1000) : 0
+    this.lastToyTime = now
     const zoom = this.camera.zoom
     const g = BOMB_GRAVITY_PX / zoom
     const view = visibleWorldRect(this.camera, this.width, this.height)
+    const px = 1 / zoom // one screen pixel in world units
+
+    if (this.cannon?.falling) {
+      const floor = view.maxY - 80 * px // ground just above the bottom toolbar
+      fallCannon(this.cannon, dt, g, zoom, floor, (x, y, r) => this.bombTarget(x, y, r) !== null)
+    }
+
+    // Planes: only while the cannon is out; ones already going down finish their fall.
+    if (!this.cannonOut) this.planes = this.planes.filter((p) => p.down)
+    else if (now >= this.nextPlaneAt) {
+      this.nextPlaneAt = now + 2200 + Math.random() * 2800
+      const top = view.minY + 110 * px // below the top toolbar and hint
+      const y = top + Math.random() * (view.maxY - view.minY) * 0.3
+      const speed = (90 + Math.random() * 110) * px
+      this.planes.push({ id: this.bombId++, x: view.minX - 30 * px, y, baseY: y, vx: speed, vy: 0, t: 0, phase: Math.random() * 6.3, angle: 0, down: false, trail: [] })
+    }
+    for (const p of this.planes) {
+      stepPlane(p, dt, g * 0.5, 8 * px)
+      if (p.down) {
+        p.trail.push([p.x, p.y])
+        if (p.trail.length > 18) p.trail.shift()
+      }
+    }
+    this.planes = this.planes.filter((p) => p.x - 40 * px < view.maxX && p.y - 40 * px < view.maxY)
+
     const margin = view.maxX - view.minX
     const hits = new Set<string>()
+    let booms = 0
     const flying: Bomb[] = []
     for (const b of this.bombs) {
-      const id = stepBomb(b, dt, g, (x, y, r) => this.bombTarget(x, y, r))
-      if (id !== null) {
-        hits.add(id)
-        this.explode(b.x, b.y, now)
-      } else if (b.y - b.r <= view.maxY && b.x >= view.minX - margin && b.x <= view.maxX + margin) {
-        flying.push(b)
+      const hit = stepBomb(b, dt, g, (x, y, r) => {
+        const plane = this.planes.find((p) => planeHit(p, x, y, r, zoom))
+        if (plane) return plane
+        return this.bombTarget(x, y, r)
+      })
+      if (hit === null) {
+        if (b.y - b.r <= view.maxY && b.x >= view.minX - margin && b.x <= view.maxX + margin) flying.push(b)
+        continue
+      }
+      booms++
+      this.explode(b.x, b.y, now)
+      if (typeof hit === 'string') hits.add(hit)
+      else {
+        hit.down = true
+        hit.vy = -120 * px // a little jolt up, then down it goes
+        this.planesDown++
       }
     }
     this.bombs = flying
-    if (hits.size) {
-      this.hooks.cannonSound?.boom()
-      this.scene.removeItems(this.withAttached(hits)) // a box takes its arrows with it
-    }
+    if (booms) this.hooks.cannonSound?.boom()
+    if (hits.size) this.scene.removeItems(this.withAttached(hits)) // a box takes its arrows with it
   }
 
   private explode(x: number, y: number, now: number): void {
@@ -1883,7 +1937,7 @@ export class Engine {
       // While aiming, show the whole flight; otherwise just the first stretch.
       const aiming = !!this.aiming?.moved || now < this.aimGuideUntil
       const path = trajectory(c, cam.zoom, aiming ? 2.5 : 0.28).map((p) => worldToScreen(cam, ...p))
-      cannon = { x, y, angle: c.angle, power: c.power, aiming, path }
+      cannon = { x, y, angle: c.angle, power: c.power, aiming, path, score: this.planesDown }
     }
     this.blasts = this.blasts.filter((b) => now - b.start < BLAST_MS)
     return {
@@ -1891,6 +1945,10 @@ export class Engine {
       bombs: this.bombs.map((b) => {
         const [x, y] = worldToScreen(cam, b.x, b.y)
         return { x, y, r: b.r * cam.zoom }
+      }),
+      planes: this.planes.map((p) => {
+        const [x, y] = worldToScreen(cam, p.x, p.y)
+        return { x, y, angle: p.angle, t: p.t, down: p.down, trail: p.trail.map((q) => worldToScreen(cam, ...q)) }
       }),
       blasts: this.blasts.map((b) => {
         const [x, y] = worldToScreen(cam, b.x, b.y)
@@ -1901,8 +1959,9 @@ export class Engine {
 
   private renderNow(): void {
     const now = performance.now()
-    if (this.bombs.length) this.stepBombs(now)
-    else this.lastBombTime = 0
+    const toys = this.bombs.length || this.planes.length || this.cannonOut
+    if (toys) this.stepCannonToys(now)
+    else this.lastToyTime = 0
     if (this.physics.balls.length) this.stepPhysics()
     let revealProgress: number | null = null
     if (this.reveal) {
@@ -1980,7 +2039,7 @@ export class Engine {
       balls: this.physics.balls,
       ...this.cannonOverlay(now),
     })
-    if (this.bombs.length || this.blasts.length || (this.tool === 'cannon' && now < this.aimGuideUntil + 50)) this.requestRender()
+    if (this.bombs.length || this.blasts.length || this.planes.length || this.cannonOut) this.requestRender()
     if (revealProgress !== null) this.requestRender() // next animation frame
     if (this.physics.balls.length) this.requestRender()
     else this.lastPhysicsTime = 0
