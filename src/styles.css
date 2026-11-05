@@ -642,3 +642,24 @@ textarea {
   line-height: 1.4;
   color: rgba(0, 0, 0, 0.6);
 }
+
+/* ball tool: bounciness of the next ball */
+.ball-bar {
+  bottom: 64px;
+  font-size: 13px;
+}
+.ball-bar-label {
+  padding: 0 6px 0 8px;
+  color: rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+}
+.ball-bar-slider {
+  width: 110px;
+  margin: 0 4px;
+}
+.ball-bar-value {
+  min-width: 36px;
+  padding-right: 6px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

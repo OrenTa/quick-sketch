@@ -20,6 +20,24 @@ export const PALETTE = [
 ] as const
 
 const PENCIL_SOUND_KEY = 'quick-sketch:pencil-sound'
+const BALL_BOUNCE_KEY = 'quick-sketch:ball-bounce'
+
+/** One-click bounciness presets for the ball tool (fraction of speed kept per bounce). */
+export const BALL_BOUNCES = [
+  { label: 'Clay', emoji: '🧱', value: 0.15 },
+  { label: 'Tennis', emoji: '🎾', value: 0.5 },
+  { label: 'Rubber', emoji: '🏀', value: 0.72 },
+  { label: 'Super', emoji: '⚡', value: 0.92 },
+] as const
+
+function readNumber(key: string, fallback: number): number {
+  try {
+    const v = Number(localStorage.getItem(key))
+    return localStorage.getItem(key) !== null && Number.isFinite(v) ? v : fallback
+  } catch {
+    return fallback
+  }
+}
 
 function readPref(key: string, fallback: boolean): boolean {
   try {
@@ -51,6 +69,9 @@ interface AppState extends EngineState {
   /** Pencil sound while curves draw themselves. Remembered in this browser. */
   pencilSound: boolean
   setPencilSound(v: boolean): void
+  /** Bounciness of the next dropped ball. Remembered in this browser. */
+  ballBounce: number
+  setBallBounce(v: number): void
   /** Draw new curves in rainbow colors. */
   curveRainbow: boolean
   setCurveRainbow(v: boolean): void
@@ -81,6 +102,15 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setNodeShape: (nodeShape) => set({ nodeShape }),
   connectorRouting: 'elbow',
   setConnectorRouting: (connectorRouting) => set({ connectorRouting }),
+  ballBounce: readNumber(BALL_BOUNCE_KEY, 0.72),
+  setBallBounce: (ballBounce) => {
+    try {
+      localStorage.setItem(BALL_BOUNCE_KEY, String(ballBounce))
+    } catch {
+      // Preference just won't persist.
+    }
+    set({ ballBounce })
+  },
   curveRainbow: false,
   pencilSound: readPref(PENCIL_SOUND_KEY, true),
   setPencilSound: (pencilSound) => {

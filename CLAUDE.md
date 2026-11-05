@@ -30,12 +30,13 @@ _Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working
   straight), labels, re-attach by dragging an end.
 - **Bouncy balls (G):** click to drop / drag to throw; gravity + bounces off every drawn item, ball–ball
   collisions, synthesized bounce sound; balls fall off the bottom of the view; Esc clears. Not saved.
+  Per-ball bounciness: bottom "Next ball" bar (Clay/Tennis/Rubber/Super presets + slider, remembered).
 - **Desktop app:** `Quick Sketch.app` (~10 MB, arm64, ad-hoc signed) + `.dmg`.
 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (115: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, storage)
+npm test               # vitest unit tests (116: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, storage)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}

@@ -17,6 +17,7 @@ import { SketchBar } from './ui/SketchBar'
 import { UndoIcon } from './ui/icons'
 import { TextEditor } from './ui/TextEditor'
 import { TOOL_KEYS, ToolBar, keepCanvasFocus } from './ui/ToolBar'
+import { BallBar } from './ui/BallBar'
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -51,6 +52,7 @@ export function App() {
         const { nodeShape, connectorRouting } = useAppStore.getState()
         return { shape: nodeShape, routing: connectorRouting }
       },
+      getBallBounce: () => useAppStore.getState().ballBounce,
       onDocumentChange: (kind) => mgr?.markDirty(kind),
       revealSound: pencil,
       ballSound: bounce,
@@ -319,6 +321,7 @@ export function App() {
       {tool === 'ball' && !capturing && (
         <div className="hint">Click to drop a ball · drag and let go to throw · Esc clears</div>
       )}
+      {tool === 'ball' && !capturing && !galleryOpen && <BallBar />}
       <div className="bar bar-bottom" onPointerDown={keepCanvasFocus}>
         <button title="Undo (⌘Z)" disabled={!canUndo} onClick={() => engine?.undo()}>
           <UndoIcon />

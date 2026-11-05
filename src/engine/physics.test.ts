@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PhysicsWorld, RESTITUTION, itemColliders, type Segment } from './physics'
+import { MAX_BOUNCE, PhysicsWorld, RESTITUTION, itemColliders, type Segment } from './physics'
 import type { SceneItem } from './types'
 
 const G = 2000
@@ -32,6 +32,24 @@ describe('bouncing ball physics', () => {
     // At rest, sitting on the floor (center = floor − thickness − radius).
     expect(b.y).toBeCloseTo(100 - 2 - 10, 0)
     expect(Math.abs(b.vy)).toBeLessThan(5)
+  })
+
+  it('uses each ball\'s own bounciness', () => {
+    const rebound = (bounce: number) => {
+      const w = new PhysicsWorld()
+      w.setColliders([floor])
+      w.addBall({ x: 0, y: -200, vx: 0, vy: 0, r: 10, color: 'red', held: false, bounce })
+      const impacts: number[] = []
+      run(w, 6, (s) => impacts.push(s))
+      return impacts
+    }
+    const soft = rebound(0.3)
+    const superBall = rebound(0.9)
+    expect(soft[1] / soft[0]).toBeCloseTo(0.3, 1)
+    expect(superBall[1] / superBall[0]).toBeCloseTo(0.9, 1)
+    expect(superBall.length).toBeGreaterThan(soft.length)
+    // Out-of-range values are clamped (1 would bounce forever).
+    expect(new PhysicsWorld().addBall({ x: 0, y: 0, vx: 0, vy: 0, r: 1, color: 'r', held: false, bounce: 2 }).bounce).toBe(MAX_BOUNCE)
   })
 
   it('never falls through a thin line', () => {

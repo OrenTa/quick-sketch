@@ -34,10 +34,14 @@ export interface Ball {
   color: string
   /** Being held by the pointer (not simulated yet). */
   held: boolean
+  /** Bounciness: fraction of the approach speed kept after a bounce (0 = dead, ~1 = super ball). */
+  bounce: number
 }
 
-/** Fraction of the approach speed kept after a bounce (a rubber ball). */
+/** Default fraction of the approach speed kept after a bounce (a rubber ball). */
 export const RESTITUTION = 0.72
+/** Highest allowed bounciness — at 1 a ball would never come to rest. */
+export const MAX_BOUNCE = 0.95
 /** Fraction of along-the-surface speed kept after one second of rolling contact. */
 const ROLLING_KEEP_PER_SECOND = 0.55
 /** Extra along-the-surface loss on a real impact. */
@@ -185,8 +189,9 @@ export class PhysicsWorld {
     })
   }
 
-  addBall(ball: Omit<Ball, 'id' | 'angle'>): Ball {
-    const b: Ball = { ...ball, id: this.nextId++, angle: 0 }
+  addBall(ball: Omit<Ball, 'id' | 'angle' | 'bounce'> & { bounce?: number }): Ball {
+    const bounce = Math.min(MAX_BOUNCE, Math.max(0, ball.bounce ?? RESTITUTION))
+    const b: Ball = { ...ball, bounce, id: this.nextId++, angle: 0 }
     this.balls.push(b)
     return b
   }
@@ -264,11 +269,12 @@ export class PhysicsWorld {
     const tx = b.vx - vn * nx // along-the-surface velocity
     const ty = b.vy - vn * ny
     const approach = -vn
-    const bounce = approach > opts.settleSpeed ? RESTITUTION : 0
-    const keep = Math.pow(ROLLING_KEEP_PER_SECOND, dt) * (bounce ? 1 - IMPACT_FRICTION : 1)
+    const impact = approach > opts.settleSpeed
+    const bounce = impact ? b.bounce : 0
+    const keep = Math.pow(ROLLING_KEEP_PER_SECOND, dt) * (impact ? 1 - IMPACT_FRICTION : 1)
     b.vx = tx * keep - vn * bounce * nx
     b.vy = ty * keep - vn * bounce * ny
-    if (bounce) opts.onImpact?.(b, approach)
+    if (impact) opts.onImpact?.(b, approach)
   }
 
   private collideBalls(opts: StepOptions): void {
@@ -292,8 +298,8 @@ export class PhysicsWorld {
         c.y += ny * push
         const rel = (c.vx - a.vx) * nx + (c.vy - a.vy) * ny
         if (rel >= 0) continue // already separating
-        // Equal masses: swap the normal components, with some energy loss.
-        const impulse = (-(1 + RESTITUTION) * rel) / 2
+        // Equal masses: swap the normal components, with some energy loss (average bounciness).
+        const impulse = (-(1 + (a.bounce + c.bounce) / 2) * rel) / 2
         a.vx -= impulse * nx
         a.vy -= impulse * ny
         c.vx += impulse * nx

@@ -85,6 +85,8 @@ export interface EngineHooks {
   getBrush(): { color: string; size: number }
   /** Shape for new boxes and routing for new arrows. */
   getFlowStyle?(): { shape: NodeShape; routing: 'elbow' | 'straight' }
+  /** Bounciness (0–0.95) for the next ball dropped with the ball tool. */
+  getBallBounce?(): number
   onStateChange(state: EngineState): void
   onTextEdit(edit: TextEditState | null): void
   /** Ask the UI to switch tools (e.g. ⌘A switches to Select). */
@@ -929,7 +931,8 @@ export class Engine {
       // Grab a new ball; releasing drops it (or throws it, if the pointer was moving).
       if (this.physics.balls.length >= MAX_BALLS) this.physics.balls.shift()
       const color = BALL_COLORS[this.ballColor++ % BALL_COLORS.length]
-      const ball = this.physics.addBall({ x: wx, y: wy, vx: 0, vy: 0, r: BALL_RADIUS_PX / this.camera.zoom, color, held: true })
+      const bounce = this.hooks.getBallBounce?.()
+      const ball = this.physics.addBall({ x: wx, y: wy, vx: 0, vy: 0, r: BALL_RADIUS_PX / this.camera.zoom, color, held: true, bounce })
       this.held = { pointerId: e.pointerId, ball, samples: [[e.timeStamp, wx, wy]] }
       this.canvas.setPointerCapture(e.pointerId)
       this.requestRender()
