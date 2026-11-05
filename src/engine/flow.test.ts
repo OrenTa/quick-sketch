@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   attachedConnectorIds,
   bestSide,
+  lockToAxis,
   nearestSide,
   nodeHeightForLines,
   polylineMidpoint,
@@ -146,5 +147,23 @@ describe('attach side for a dropped arrow', () => {
   it('dropped near a side: that side, unless it faces away from the origin', () => {
     expect(bestSide(n, [40, 40], [0, 400])).toBe('left') // loop-back from below-left enters on the left
     expect(bestSide(n, [80, 70], [-300, 40])).toBe('left') // bottom would face away from an origin on the left… at its level
+  })
+})
+
+describe('straight-line drag lock', () => {
+  it('locks to the side’s axis', () => {
+    expect(lockToAxis([100, 30], 'right', [260, 95])).toEqual([260, 30]) // horizontal out of a right dot
+    expect(lockToAxis([50, 60], 'bottom', [120, 300])).toEqual([50, 300]) // vertical out of a bottom dot
+  })
+  it('a free end locks to whichever axis is closer', () => {
+    expect(lockToAxis([0, 0], null, [100, 20])).toEqual([100, 0])
+    expect(lockToAxis([0, 0], null, [20, 100])).toEqual([0, 100])
+  })
+  it('a box dropped on the locked line is connected by a straight arrow', () => {
+    const src = node('s', 0, 0, 160, 80) // right dot at (160, 40)
+    const end = lockToAxis([160, 40], 'right', [400, 75]) // user drifted 35px down
+    const dropped = node('d', end[0] - 80, end[1] - 40, 160, 80)
+    const c = rerouteConnector(conn({ nodeId: 's', side: 'right' }, { nodeId: 'd', side: 'left' }), (id) => (id === 's' ? src : dropped))
+    expect(c.points).toEqual([[160, 40], [320, 40]])
   })
 })

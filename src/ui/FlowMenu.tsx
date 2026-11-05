@@ -56,7 +56,7 @@ export function FlowMenu() {
           ))}
           <div className="flow-menu-tip">
             Click the canvas to add a box. Hover a box and drag from a blue dot to connect — or just click a dot to
-            add the next step.
+            add the next step. Arrows drag out in a straight line (hold ⌥ to drag freely).
           </div>
         </div>
       )}

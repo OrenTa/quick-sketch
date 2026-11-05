@@ -6,6 +6,7 @@ import {
   DEFAULT_NODE_SIZE,
   SIDES,
   bestSide,
+  lockToAxis,
   attachedConnectorIds,
   connectsTo,
   nodeFontSize,
@@ -925,15 +926,28 @@ export class Engine {
       const [wx, wy] = screenToWorld(this.camera, sx, sy)
       const f = this.flow
       f.end = [wx, wy]
+      // Arrow ends in empty space stay on a straight horizontal/vertical line (⌥ drags freely);
+      // over a box they attach to it wherever it is.
+      const lock = (origin: [number, number], side: Side | null, target: AttachTarget | null) => {
+        if (!target && !e.altKey) f.end = lockToAxis(origin, side, [wx, wy])
+      }
       if (f.kind === 'connect') {
         f.moved ||= Math.hypot(sx - f.startScreen[0], sy - f.startScreen[1]) > 4
         const source = this.nodeById(f.fromNode)
-        f.target = source ? this.attachTargetAt(wx, wy, sidePoint(source, f.fromSide), f.fromNode) : null
+        if (source) {
+          const origin = sidePoint(source, f.fromSide)
+          f.target = this.attachTargetAt(wx, wy, origin, f.fromNode)
+          lock(origin, f.fromSide, f.target)
+        }
       } else if (f.kind === 'reconnect') {
         const conn = this.scene.getItems().find((i): i is ConnectorItem => i.id === f.connId && i.type === 'connector')
-        // The end that stays put: an arrow's first point is its "from" end, the last its "to" end.
-        const fixed = conn ? (f.which === 'to' ? conn.points[0] : conn.points[conn.points.length - 1]) : f.end
-        f.target = fixed ? this.attachTargetAt(wx, wy, fixed) : null
+        if (conn) {
+          // The end that stays put: an arrow's first point is its "from" end, the last its "to" end.
+          const fixedEnd = f.which === 'to' ? conn.from : conn.to
+          const fixed = f.which === 'to' ? conn.points[0] : conn.points[conn.points.length - 1]
+          f.target = this.attachTargetAt(wx, wy, fixed)
+          lock(fixed, 'nodeId' in fixedEnd ? fixedEnd.side : null, f.target)
+        }
       }
       this.requestRender()
       return

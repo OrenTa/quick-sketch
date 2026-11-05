@@ -97,6 +97,15 @@ export function bestSide(node: NodeItem, drop: Pt, from: Pt): Side {
   return best
 }
 
+/**
+ * Keep a dragged arrow end on a straight line out of its origin: horizontal for a left/right
+ * side, vertical for top/bottom. With no side (a free end), lock to whichever axis is closer.
+ */
+export function lockToAxis(origin: Pt, side: Side | null, p: Pt): Pt {
+  const horizontal = side ? side === 'left' || side === 'right' : Math.abs(p[0] - origin[0]) >= Math.abs(p[1] - origin[1])
+  return horizontal ? [p[0], origin[1]] : [origin[0], p[1]]
+}
+
 /** Remove repeated points and middle points of straight runs. */
 export function simplify(pts: Pt[]): Pt[] {
   const out: Pt[] = []
