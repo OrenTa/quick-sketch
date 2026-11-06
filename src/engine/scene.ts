@@ -9,6 +9,8 @@ export type Command =
   | { kind: 'remove'; entries: { item: SceneItem; index: number }[] }
   | { kind: 'update'; before: SceneItem[]; after: SceneItem[]; key?: string }
   | { kind: 'reorder'; before: SceneItem[]; after: SceneItem[] }
+  /** Several commands undone/redone together as one step. */
+  | { kind: 'group'; cmds: Command[] }
 
 /**
  * The document model: an ordered list of items (bottom → top) plus undo/redo history.
@@ -50,8 +52,10 @@ export class Scene {
    * Replace several items by id as one undo step. Unknown ids are ignored.
    * Consecutive updates with the same `coalesceKey` (e.g. one slider drag) merge into a
    * single undo step that returns to the state before the first of them.
+   * `joinPrevious` makes this update part of the previous undo step (e.g. things falling
+   * after an explosion undo together with the explosion).
    */
-  updateItems(afters: SceneItem[], opts: { coalesceKey?: string } = {}): void {
+  updateItems(afters: SceneItem[], opts: { coalesceKey?: string; joinPrevious?: boolean } = {}): void {
     const current = new Map(this.items.map((i) => [i.id, i]))
     const before: SceneItem[] = []
     const after: SceneItem[] = []
@@ -78,7 +82,14 @@ export class Scene {
       this.changed()
       return
     }
-    this.execute({ kind: 'update', before, after, key: opts.coalesceKey })
+    const cmd: Command = { kind: 'update', before, after, key: opts.coalesceKey }
+    if (opts.joinPrevious && top && this.redoStack.length === 0) {
+      this.apply(cmd)
+      this.undoStack[this.undoStack.length - 1] = { kind: 'group', cmds: [top, cmd] }
+      this.changed()
+      return
+    }
+    this.execute(cmd)
   }
 
   /** Move items to the top (`front`) or bottom of the stack, keeping their relative order. */
@@ -146,6 +157,9 @@ export class Scene {
       case 'reorder':
         this.restoreOrder(cmd.after)
         break
+      case 'group':
+        for (const c of cmd.cmds) this.apply(c)
+        break
     }
   }
 
@@ -167,6 +181,9 @@ export class Scene {
         break
       case 'reorder':
         this.restoreOrder(cmd.before)
+        break
+      case 'group':
+        for (const c of [...cmd.cmds].reverse()) this.revert(c)
         break
     }
   }

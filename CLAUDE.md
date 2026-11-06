@@ -35,7 +35,9 @@ _Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working
   above the bottom bar), re-falls when its support is deleted. Planes fly left→right while it's out;
   bombs shoot them down (spiral + smoke, ✈ score in the cannon label). Drag from it to aim (angle + power, dotted flight guide); click it /
   Enter fires; ←→ angle, ↑↓ power. Bombs fly ballistically and delete the first item they hit (one undo
-  step), with explosion + synthesized boom; blasts push balls. Cannon shown only in the cannon tool. Not saved.
+  step), with explosion + synthesized boom; blasts push balls. Gravity auto-runs while the cannon is out
+  (on place / tool switch, and after each explosion — the fall joins the explosion's undo step via
+  `updateItems(..., { joinPrevious })`, a `group` command in `scene.ts`). Cannon shown only in the cannon tool. Not saved.
 - **Fill (I, paint bucket):** optional `fill` color on stroke/shape/curve/node items; click fills the
   smallest closed interior around the point (same color again removes it). Pen strokes count as closed
   when ends meet (≤30% of size) or the line crosses itself. Filled items hit-test as solid.
@@ -47,7 +49,7 @@ _Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (134: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, storage)
+npm test               # vitest unit tests (135: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, storage)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}

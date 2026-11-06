@@ -255,6 +255,8 @@ export class Engine {
     landed: Set<string>
     g: number
     duration: number
+    /** Commit as part of the previous undo step (the explosion that made things fall). */
+    join: boolean
   } | null = null
   /** Cannon toy (not saved): shown while the cannon tool is active. */
   private cannon: Cannon | null = null
@@ -375,6 +377,10 @@ export class Engine {
     this.aiming = null
     this.overCannon = false
     if (tool !== 'select') this.setSelection([])
+    if (tool === 'cannon' && this.cannon && !this.busy) {
+      this.finishDrop()
+      this.startDrop() // gravity is on while the cannon is out
+    }
     this.updateCursor()
   }
 
@@ -1035,6 +1041,8 @@ export class Engine {
       } else {
         // Place the cannon here (or move it), keeping its aim.
         this.cannon = { angle: -Math.PI / 4, power: 0.6, ...this.cannon, x: wx, y: wy, falling: true, vy: 0 }
+        this.finishDrop()
+        this.startDrop() // gravity is on while the cannon is out
         this.nextPlaneAt = Math.max(this.nextPlaneAt, performance.now() + 1200)
         this.overCannon = true
         this.updateCursor()
@@ -1879,6 +1887,11 @@ export class Engine {
     this.finishReveal()
     this.finishDrop()
     if (this.busy) return
+    this.startDrop()
+  }
+
+  /** Plan and start the falling animation (no-op if nothing would move). */
+  private startDrop(join = false): void {
     const zoom = this.camera.zoom
     const view = visibleWorldRect(this.camera, this.width, this.height)
     const all = this.scene.getItems()
@@ -1909,6 +1922,7 @@ export class Engine {
       landed: new Set(),
       g,
       duration: Math.sqrt((2 * maxDy) / g) * 1000,
+      join,
     }
     this.committedDirty = true
     this.requestRender()
@@ -1929,7 +1943,7 @@ export class Engine {
     const current = new Set(this.scene.getItems())
     const moved = d.items.filter((i) => current.has(i)).map((i) => transformItem(i, translation(0, d.dy.get(i.id)!)))
     this.committedDirty = true
-    if (moved.length) this.scene.updateItems(this.withConnectors(moved))
+    if (moved.length) this.scene.updateItems(this.withConnectors(moved), { joinPrevious: d.join })
     else this.requestRender()
   }
 
@@ -2047,7 +2061,12 @@ export class Engine {
     }
     this.bombs = flying
     if (booms) this.hooks.cannonSound?.boom()
-    if (hits.size) this.scene.removeItems(this.withAttached(hits)) // a box takes its arrows with it
+    if (hits.size) {
+      // Gravity is on while the cannon is out: whatever stood on the blown-up item falls.
+      this.finishDrop() // land anything still falling first (the removal would cancel it)
+      this.scene.removeItems(this.withAttached(hits)) // a box takes its arrows with it
+      if (this.cannonOut) this.startDrop(true) // one ⌘Z brings back the item and un-drops the rest
+    }
   }
 
   private explode(x: number, y: number, now: number): void {

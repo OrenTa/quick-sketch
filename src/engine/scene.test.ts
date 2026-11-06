@@ -88,4 +88,21 @@ describe('Scene', () => {
     scene.redo()
     expect(onChange).toHaveBeenCalledTimes(3)
   })
+
+  it('joinPrevious makes an update undo together with the step before it', () => {
+    const scene = new Scene()
+    const a = { id: 'a', type: 'shape', shape: 'rect', color: '#000', size: 4, x1: 0, y1: 0, x2: 10, y2: 10 } as const
+    const b = { ...a, id: 'b', y1: 20, y2: 30 }
+    scene.addItems([a, b])
+    scene.removeItems(['a'])
+    scene.updateItems([{ ...b, y1: 0, y2: 10 }], { joinPrevious: true })
+    expect(scene.getItems()).toHaveLength(1)
+    expect((scene.getItems()[0] as typeof b).y1).toBe(0)
+    scene.undo() // one step: b back up AND a back
+    expect(scene.getItems().map((i) => i.id)).toEqual(['a', 'b'])
+    expect((scene.getItems()[1] as typeof b).y1).toBe(20)
+    scene.redo()
+    expect(scene.getItems().map((i) => i.id)).toEqual(['b'])
+    expect((scene.getItems()[0] as typeof b).y1).toBe(0)
+  })
 })
