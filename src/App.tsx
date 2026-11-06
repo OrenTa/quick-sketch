@@ -283,6 +283,7 @@ export function App() {
       const key = e.key.toLowerCase()
       if (TOOL_KEYS[key]) s.setTool(TOOL_KEYS[key])
       else if (key === 'p') s.setTool('pen')
+      else if (key === 'd' && !e.shiftKey) engine?.dropItems()
       else if (key === '[' || key === ']') {
         s.stepSize(key === '[' ? -1 : 1)
         engine?.applyStyle({ size: useAppStore.getState().size })
@@ -309,6 +310,7 @@ export function App() {
         onCopy={copyImage}
         onCopyArea={copyArea}
         capturing={capturing}
+        onDrop={() => engine?.dropItems()}
         onAddCurve={(family, params, rainbow, label) => {
           engine?.addCurve(family, params, rainbow)
           setToast(label)

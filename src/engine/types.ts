@@ -12,11 +12,13 @@ export interface StrokeItem extends ItemBase {
   /** Base stroke width in world units. */
   size: number
   points: Point[]
+  /** Fill color inside the closed outline (paint bucket); absent = not filled. */
+  fill?: string
 }
 
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse'
 
-/** Geometric shape defined by a drag from (x1, y1) to (x2, y2). Outline only. */
+/** Geometric shape defined by a drag from (x1, y1) to (x2, y2). Outline, optionally filled. */
 export interface ShapeItem extends ItemBase {
   type: 'shape'
   shape: ShapeKind
@@ -26,6 +28,8 @@ export interface ShapeItem extends ItemBase {
   y1: number
   x2: number
   y2: number
+  /** Fill color inside the closed outline (paint bucket); absent = not filled. */
+  fill?: string
 }
 
 /** Multi-line text anchored at its top-left corner. Width/height are measured on commit. */
@@ -57,6 +61,8 @@ export interface CurveItem extends ItemBase {
   cy: number
   rx: number
   ry: number
+  /** Fill color inside the closed outline (paint bucket); absent = not filled. */
+  fill?: string
 }
 
 /**
@@ -87,6 +93,8 @@ export interface NodeItem extends ItemBase {
   text: string
   /** Brush size: border width and text size derive from it. */
   size: number
+  /** Fill color inside the closed outline (paint bucket); absent = not filled. */
+  fill?: string
 }
 
 /** A connector end: attached to a box side, or a free point. */
@@ -111,7 +119,7 @@ export interface ConnectorItem extends ItemBase {
 
 export type SceneItem = StrokeItem | ShapeItem | TextItem | CurveItem | ImageItem | NodeItem | ConnectorItem
 
-export type Tool = 'select' | 'pen' | ShapeKind | 'text' | 'node' | 'ball' | 'cannon' | 'eraser'
+export type Tool = 'select' | 'pen' | ShapeKind | 'text' | 'node' | 'ball' | 'cannon' | 'eraser' | 'fill'
 
 export const SHAPE_KINDS: readonly ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse']
 

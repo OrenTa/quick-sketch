@@ -1,6 +1,7 @@
 import { curveGeometry, curveLineWidth, rainbowColor, type Pt } from './curves'
 import { flowLineWidth, nodeFontSize, nodeHeightForLines, nodeTextWidth, polylineMidpoint, wrapText } from './flow'
 import { arrowHead, arrowHeadSize } from './geometry'
+import { fillShape } from './fill'
 import { imageRegistry } from './images'
 import { buildStrokePath } from './strokePath'
 import type { ConnectorItem, CurveItem, NodeItem, SceneItem, ShapeItem } from './types'
@@ -225,8 +226,42 @@ function buildNodePath(node: NodeItem): Path2D {
   return p
 }
 
+const fillPaths = new WeakMap<SceneItem, Path2D | null>()
+
+/** The item's fill area as a path (world units), or null if it can't be filled. */
+function fillPath(item: SceneItem): Path2D | null {
+  if (fillPaths.has(item)) return fillPaths.get(item)!
+  const shape = fillShape(item)
+  let path: Path2D | null = null
+  if (shape) {
+    path = new Path2D()
+    for (const poly of shape.polys) {
+      poly.forEach(([x, y], i) => (i ? path!.lineTo(x, y) : path!.moveTo(x, y)))
+      path.closePath()
+    }
+  }
+  fillPaths.set(item, path)
+  return path
+}
+
+/** Paint a filled item's interior (under its outline). */
+function drawFill(ctx: CanvasRenderingContext2D, item: SceneItem & { fill?: string }): void {
+  if (!item.fill) return
+  const path = fillPath(item)
+  if (!path) return
+  ctx.fillStyle = item.fill
+  ctx.fill(path, 'evenodd')
+}
+
 function drawNode(ctx: CanvasRenderingContext2D, node: NodeItem, path: Path2D | null, hideText: boolean): void {
-  if (path) {
+  if (path && node.fill) {
+    ctx.fillStyle = node.fill
+    ctx.fill(path)
+    ctx.strokeStyle = node.color
+    ctx.lineWidth = flowLineWidth(node.size)
+    ctx.lineJoin = 'round'
+    ctx.stroke(path)
+  } else if (path) {
     ctx.fillStyle = '#ffffff'
     ctx.fill(path)
     ctx.globalAlpha *= 0.05
@@ -316,10 +351,12 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: SceneItem, geom: G
       drawConnector(ctx, item, hideText)
       break
     case 'stroke':
+      drawFill(ctx, item)
       ctx.fillStyle = item.color
       if (geom instanceof Path2D) ctx.fill(geom)
       break
     case 'shape':
+      drawFill(ctx, item)
       ctx.strokeStyle = item.color
       ctx.lineWidth = item.size
       ctx.lineCap = 'round'
@@ -327,6 +364,7 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: SceneItem, geom: G
       if (geom instanceof Path2D) ctx.stroke(geom)
       break
     case 'curve':
+      drawFill(ctx, item)
       setCurveStyle(ctx, item)
       if (geom instanceof Path2D) {
         ctx.strokeStyle = item.color

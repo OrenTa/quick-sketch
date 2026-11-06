@@ -32,6 +32,8 @@ export interface OverlayOptions {
   marquee?: Rect | null
   /** Eraser outline in screen CSS px. */
   eraser?: { x: number; y: number; r: number } | null
+  /** Items falling during "drop everything", drawn shifted down by `dy` (world units). */
+  dropping?: readonly { item: SceneItem; dy: number }[] | null
   /** Bouncing balls (the physics toy), in world coordinates. */
   balls?: readonly Ball[]
   /** Cannon toy, in screen CSS px; `path` is the dotted flight guide. */
@@ -132,6 +134,13 @@ export class Renderer {
       const { sx, sy, tx, ty } = o.moving.m
       ctx.transform(sx, 0, 0, sy, tx, ty)
       for (const item of o.moving.items) drawItem(ctx, item, this.entry(item).path)
+    }
+    if (o.dropping?.length) {
+      for (const { item, dy } of o.dropping) {
+        this.applyCamera(ctx, cam)
+        ctx.translate(0, dy)
+        drawItem(ctx, item, this.entry(item).path)
+      }
     }
     if (o.draft) {
       this.applyCamera(ctx, cam)

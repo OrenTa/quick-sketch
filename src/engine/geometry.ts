@@ -1,3 +1,4 @@
+import { fillContains } from './fill'
 import { curveGeometry, curveLineWidth } from './curves'
 import { flowLineWidth, polylineMidpoint } from './flow'
 import type { ConnectorItem, CurveItem, Rect, SceneItem, ShapeItem } from './types'
@@ -136,6 +137,7 @@ function distToSegmentSq(px: number, py: number, ax: number, ay: number, bx: num
  * visible line (shapes are outlines, so their interior doesn't count), or a text/image box.
  */
 export function itemHitTest(item: SceneItem, x: number, y: number, r: number): boolean {
+  if ('fill' in item && item.fill && fillContains(item, x, y)) return true // a filled shape is solid
   if (item.type === 'connector') return connectorHitTest(item, x, y, r)
   if (item.type === 'text' || item.type === 'image' || item.type === 'node') {
     return x >= item.x - r && x <= item.x + item.width + r && y >= item.y - r && y <= item.y + item.height + r

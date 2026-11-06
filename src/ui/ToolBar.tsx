@@ -6,7 +6,7 @@ import { FlowMenu } from './FlowMenu'
 import { ExportMenu } from './ExportMenu'
 import type { StyleChange } from '../engine/Engine'
 import type { Tool } from '../engine/types'
-import { ArrowIcon, BallIcon, CannonIcon, CopyAreaIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectIcon, SelectIcon, TextIcon } from './icons'
+import { ArrowIcon, BallIcon, CannonIcon, DropIcon, FillIcon, CopyAreaIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectIcon, SelectIcon, TextIcon } from './icons'
 
 const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Element }[] = [
   { tool: 'select', label: 'Select', key: 'V', icon: SelectIcon },
@@ -16,6 +16,7 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Ele
   { tool: 'rect', label: 'Rectangle', key: 'R', icon: RectIcon },
   { tool: 'ellipse', label: 'Ellipse', key: 'O', icon: EllipseIcon },
   { tool: 'text', label: 'Text', key: 'T', icon: TextIcon },
+  { tool: 'fill', label: 'Fill — click inside a closed shape to color it (again to remove)', key: 'I', icon: FillIcon },
   { tool: 'ball', label: 'Bouncy ball — click to drop, drag to throw', key: 'G', icon: BallIcon },
   { tool: 'cannon', label: 'Cannon — place it, drag from it to aim, click it to fire', key: 'K', icon: CannonIcon },
   { tool: 'eraser', label: 'Eraser', key: 'E', icon: EraserIcon },
@@ -35,9 +36,11 @@ interface Props {
   onCopyArea(): void
   capturing: boolean
   onAddCurve(family: CurveFamily, params: CurveParams, rainbow: boolean, label: string): void
+  /** Gravity: drop everything on screen (or the selection) so it stacks up. */
+  onDrop(): void
 }
 
-export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, capturing, onAddCurve }: Props) {
+export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, capturing, onAddCurve, onDrop }: Props) {
   const tool = useAppStore((s) => s.tool)
   const color = useAppStore((s) => s.color)
   const size = useAppStore((s) => s.size)
@@ -53,6 +56,9 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, capturing, onAd
       ))}
       <FlowMenu />
       <CurvesMenu onAdd={onAddCurve} />
+      <button title="Gravity — drop everything on screen (or the selection) so it stacks up (D)" onClick={onDrop}>
+        <DropIcon />
+      </button>
 
       <div className="sep" />
 

@@ -36,12 +36,18 @@ _Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working
   bombs shoot them down (spiral + smoke, ✈ score in the cannon label). Drag from it to aim (angle + power, dotted flight guide); click it /
   Enter fires; ←→ angle, ↑↓ power. Bombs fly ballistically and delete the first item they hit (one undo
   step), with explosion + synthesized boom; blasts push balls. Cannon shown only in the cannon tool. Not saved.
+- **Fill (I, paint bucket):** optional `fill` color on stroke/shape/curve/node items; click fills the
+  smallest closed interior around the point (same color again removes it). Pen strokes count as closed
+  when ends meet (≤30% of size) or the line crosses itself. Filled items hit-test as solid.
+- **Gravity (D / toolbar):** visible items (or the selection) fall straight down and stack on exact
+  outlines (capsule colliders, hollow shapes), touching items fall as one piece, ground 80 px above the
+  view bottom; animated, then committed in one undo step via `withConnectors`. No rotation/tumbling.
 - **Desktop app:** `Quick Sketch.app` (~10 MB, arm64, ad-hoc signed) + `.dmg`.
 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (122: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, storage)
+npm test               # vitest unit tests (134: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, storage)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}
@@ -70,6 +76,8 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
     `align.ts` (pure align offsets),
     `flow.ts` (pure flowchart logic: side points, elbow routing, re-routing, attach-side choice, word wrap),
     `physics.ts` (ball toy: items → capsule colliders, spatial grid, sub-stepped gravity/bounce/roll),
+    `fill.ts` (fillable interiors as even-odd polygons, inside test, bucket target),
+    `drop.ts` (gravity: exact capsule drop distance, touching clusters, bottom-up settle plan),
     `cannon.ts` (cannon toy: aim, launch, trajectory, swept bomb stepping; hits use `itemHitTest`).
 - `src/storage/` — `db.ts` (IndexedDB via `idb`: `sketches` + lightweight `summaries` stores),
   `sketches.ts` (`SketchManager`: debounced autosave, thumbnails, open/new/rename/delete).

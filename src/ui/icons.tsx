@@ -230,6 +230,24 @@ export const BallIcon = () => (
   </Icon>
 )
 
+export const FillIcon = () => (
+  <Icon>
+    <path d="M11 3 3.5 10.5a1.5 1.5 0 0 0 0 2.1l5.9 5.9a1.5 1.5 0 0 0 2.1 0L19 11z" />
+    <path d="M8 6.5 5 3.5" />
+    <path d="M19 11c1.5 2 2.5 3.5 2.5 4.7a2 2 0 0 1-4 0c0-1.2 1-2.7 1.5-4.7z" />
+  </Icon>
+)
+
+/* Gravity: two shapes stacked on the ground with a down arrow. */
+export const DropIcon = () => (
+  <Icon>
+    <path d="M3 21h18" />
+    <rect x="5" y="14" width="8" height="7" rx="1" />
+    <circle cx="9" cy="10.5" r="3" />
+    <path d="M18 3v10M15 10l3 3 3-3" />
+  </Icon>
+)
+
 export const CannonIcon = () => (
   <Icon>
     <path d="M5 14 17 6l2 3-11 9" />
