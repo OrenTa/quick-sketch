@@ -10,7 +10,11 @@ import {
   aimAt,
   elevationDegrees,
   fallCannon,
+  cannonStruck,
+  enemyLandingX,
   hitPlane,
+  shouldDropBomb,
+  stepDiver,
   planeHit,
   stepPlane,
   launchVelocity,
@@ -86,7 +90,7 @@ describe('cannon', () => {
   })
 
   it('planes fly right, take two hits, then fall nose-down', () => {
-    const p: Plane = { id: 1, x: 0, y: 100, baseY: 100, vx: 150, vy: 0, t: 0, phase: 0, angle: 0, damaged: false, down: false, trail: [] }
+    const p: Plane = { id: 1, x: 0, y: 100, baseY: 100, vx: 150, vy: 0, t: 0, phase: 0, angle: 0, damaged: false, down: false, trail: [], diver: false, bombsLeft: 0, aimErr: 0 }
     stepPlane(p, 1, 1500, 10)
     expect(p.x).toBe(150)
     expect(Math.abs(p.y - 100)).toBeLessThanOrEqual(10)
@@ -104,5 +108,21 @@ describe('cannon', () => {
     stepPlane(p, 0.5, 1500, 10)
     expect(p.y).toBeGreaterThan(y0)
     expect(p.angle).toBeGreaterThan(0)
+  })
+
+  it('planes fight back: bombers drop to land on the cannon, kamikazes dive at it', () => {
+    const c: Cannon = { x: 500, y: 400, angle: 0, power: 0.5, falling: false, vy: 0 }
+    const plane = (x: number, vx: number): Plane => ({ id: 2, x, y: 0, baseY: 0, vx, vy: 0, t: 0, phase: 0, angle: 0, damaged: false, down: false, trail: [], diver: false, bombsLeft: 1, aimErr: 0 })
+    // Falling 400 at g = 200 takes 2 s, so a plane at 100/s lands its bomb 200 ahead.
+    expect(enemyLandingX(plane(0, 100), 400, 200)).toBeCloseTo(200)
+    expect(shouldDropBomb(plane(250, 100), c, 200, 1)).toBe(false) // too early
+    expect(shouldDropBomb(plane(305, 100), c, 200, 1)).toBe(true) // lands just past the cannon
+    expect(shouldDropBomb(plane(695, -100), c, 200, 1)).toBe(true) // works flying left too
+    expect(shouldDropBomb({ ...plane(305, 100), bombsLeft: 0 }, c, 200, 1)).toBe(false)
+    const d = { ...plane(100, 1), diver: true, bombsLeft: 0 }
+    for (let i = 0; i < 200 && !cannonStruck(c, d.x, d.y, 2, 1); i++) stepDiver(d, c.x, c.y, 85, 0.1)
+    expect(cannonStruck(c, d.x, d.y, 2, 1)).toBe(true)
+    expect(d.angle).toBeGreaterThan(0) // nose pointing down at the cannon
+    expect(cannonStruck(c, c.x + 100, c.y, 2, 1)).toBe(false)
   })
 })

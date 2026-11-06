@@ -17,6 +17,9 @@ export interface CannonArt {
   path: [number, number][]
   /** Planes shot down. */
   score: number
+  /** Hits taken: 1 turns it orange, 2 red, 3 (game over) a burnt-out gray. */
+  damage: number
+  lives: number
 }
 
 export interface PlaneArt {
@@ -24,6 +27,10 @@ export interface PlaneArt {
   y: number
   angle: number
   t: number
+  /** 1 flying right, -1 flying left (the drawing is mirrored). */
+  dir: number
+  /** Kamikaze plane diving at the cannon. */
+  diver: boolean
   /** Hit once: orange with a thin smoke wisp. */
   damaged: boolean
   down: boolean
@@ -35,6 +42,10 @@ export interface CannonOverlay {
   cannon: CannonArt | null
   planes: PlaneArt[]
   bombs: { x: number; y: number; r: number }[]
+  /** Bombs the planes dropped on the cannon. */
+  enemyBombs: { x: number; y: number; r: number }[]
+  /** Shown in the middle of the screen when the cannon is destroyed. */
+  gameOver: { x: number; y: number; score: number } | null
   /** `t` goes 0 → 1 over an explosion's life. */
   blasts: { x: number; y: number; t: number; seed: number }[]
 }
@@ -43,8 +54,12 @@ export function drawCannonOverlay(ctx: CanvasRenderingContext2D, o: CannonOverla
   for (const p of o.planes) drawPlane(ctx, p)
   if (o.cannon) drawCannon(ctx, o.cannon)
   for (const b of o.bombs) drawBomb(ctx, b.x, b.y, b.r)
+  for (const b of o.enemyBombs) drawEnemyBomb(ctx, b.x, b.y, b.r)
   for (const b of o.blasts) drawBlast(ctx, b.x, b.y, b.t, b.seed)
+  if (o.gameOver) drawGameOver(ctx, o.gameOver)
 }
+
+const DAMAGE_COLORS = [INK, '#f08c00', '#e03131', '#868e96']
 
 /** A shiny rubber ball with a stripe that spins as it rolls. */
 export function drawBall(ctx: CanvasRenderingContext2D, b: Ball): void {
@@ -89,7 +104,7 @@ function drawCannon(ctx: CanvasRenderingContext2D, c: CannonArt): void {
   ctx.save()
   ctx.translate(c.x, c.y)
   ctx.scale(CANNON_SCALE, CANNON_SCALE)
-  ctx.strokeStyle = INK
+  ctx.strokeStyle = DAMAGE_COLORS[Math.min(c.damage, DAMAGE_COLORS.length - 1)]
   ctx.lineWidth = 2 / CANNON_SCALE
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
@@ -134,7 +149,8 @@ function drawCannon(ctx: CanvasRenderingContext2D, c: CannonArt): void {
 
   // Angle, power and planes shot down, under the cannon.
   const score = c.score ? `  ·  ✈ ${c.score}` : ''
-  const label = `${elevationDegrees(c.angle)}°  ·  ${Math.round(c.power * 100)}%${score}`
+  const hearts = '♥'.repeat(Math.max(0, c.lives)) + '♡'.repeat(Math.max(0, c.damage))
+  const label = `${elevationDegrees(c.angle)}°  ·  ${Math.round(c.power * 100)}%${score}  ·  ${hearts}`
   ctx.font = '600 11px system-ui, -apple-system, sans-serif'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'top'
@@ -148,8 +164,8 @@ function drawCannon(ctx: CanvasRenderingContext2D, c: CannonArt): void {
 }
 
 /**
- * A little line-drawn propeller plane flying right. Hit once: orange with a thin smoke wisp;
- * shot down: red, thick smoke trail and a nose dive.
+ * A little line-drawn propeller plane (mirrored when flying left; kamikaze planes are purple).
+ * Hit once: orange with a thin smoke wisp; shot down: red, thick smoke trail and a nose dive.
  */
 function drawPlane(ctx: CanvasRenderingContext2D, p: PlaneArt): void {
   if (p.down || p.damaged) {
@@ -158,16 +174,17 @@ function drawPlane(ctx: CanvasRenderingContext2D, p: PlaneArt): void {
     p.trail.forEach(([x, y], i) => {
       const k = i / p.trail.length
       ctx.beginPath()
-      ctx.arc(x - 6, y, 2 + size * (1 - k), 0, Math.PI * 2)
+      ctx.arc(x - 6 * p.dir, y, 2 + size * (1 - k), 0, Math.PI * 2)
       ctx.fillStyle = `rgba(134, 142, 150, ${alpha * k})`
       ctx.fill()
     })
   }
   ctx.save()
   ctx.translate(p.x, p.y)
+  ctx.scale(p.dir, 1)
   ctx.rotate(p.angle)
   ctx.scale(PLANE_SCALE, PLANE_SCALE)
-  ctx.strokeStyle = p.down ? '#e03131' : p.damaged ? '#f08c00' : INK
+  ctx.strokeStyle = p.down ? '#e03131' : p.damaged ? '#f08c00' : p.diver ? '#7048e8' : INK
   ctx.lineWidth = 1.8 / PLANE_SCALE
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
@@ -203,6 +220,53 @@ function drawPlane(ctx: CanvasRenderingContext2D, p: PlaneArt): void {
   ctx.moveTo(19, -blade)
   ctx.lineTo(19, blade)
   ctx.stroke()
+  ctx.restore()
+}
+
+/** A plane's bomb: a dark red teardrop with tail fins, nose down. */
+function drawEnemyBomb(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.fillStyle = '#a61e4d'
+  ctx.beginPath()
+  ctx.ellipse(0, 0, r * 0.8, r * 1.2, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.beginPath() // fins
+  ctx.moveTo(-r * 0.8, -r * 1.9)
+  ctx.lineTo(r * 0.8, -r * 1.9)
+  ctx.lineTo(0, -r * 0.6)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.4)'
+  ctx.beginPath()
+  ctx.arc(-r * 0.3, -r * 0.3, r * 0.25, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+}
+
+/** "Game over" card in the middle of the screen. */
+function drawGameOver(ctx: CanvasRenderingContext2D, g: { x: number; y: number; score: number }): void {
+  const w = 260
+  const h = 116
+  ctx.save()
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)'
+  ctx.strokeStyle = INK
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.roundRect(g.x - w / 2, g.y - h / 2, w, h, 14)
+  ctx.fill()
+  ctx.stroke()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = '#e03131'
+  ctx.font = '700 26px system-ui, -apple-system, sans-serif'
+  ctx.fillText('Game over', g.x, g.y - 28)
+  ctx.fillStyle = INK
+  ctx.font = '600 14px system-ui, -apple-system, sans-serif'
+  ctx.fillText(`✈ ${g.score} plane${g.score === 1 ? '' : 's'} shot down`, g.x, g.y + 6)
+  ctx.fillStyle = '#868e96'
+  ctx.font = '500 12px system-ui, -apple-system, sans-serif'
+  ctx.fillText('Click or press Enter to play again', g.x, g.y + 34)
   ctx.restore()
 }
 

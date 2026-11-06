@@ -33,7 +33,7 @@ _Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working
   Per-ball bounciness: bottom "Next ball" bar (Clay/Tennis/Rubber/Super presets + slider, remembered).
 - **Cannon (K):** line-drawn; click to place/move — it falls onto the surface below (or a ground line
   above the bottom bar), re-falls when its support is deleted. Planes fly left→right while it's out;
-  a first bomb hit damages a plane (orange + smoke wisp), a second shoots it down (spiral + smoke, ✈ score in the cannon label). Drag from it to aim (angle + power, dotted flight guide); click it /
+  planes fly both ways; a first bomb hit damages a plane (orange + smoke wisp), a second shoots it down (spiral + smoke, ✈ score in the cannon label). After 15 s of play the planes fight back: bombers drop slow-falling bombs on the cannon (shootable; burst harmlessly on drawings/ground) and the odd purple kamikaze dives at it; 3 hits (cannon orange → red → gray, ♥ lives in the label) = Game over card, click/Enter restarts. Drag from it to aim (angle + power, dotted flight guide); click it /
   Enter fires; ←→ angle, ↑↓ power. Bombs fly ballistically and delete the first item they hit (one undo
   step), with explosion + synthesized boom; blasts push balls. Gravity auto-runs while the cannon is out
   (on place / tool switch, and after each explosion — the fall joins the explosion's undo step via

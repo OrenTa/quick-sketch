@@ -6,14 +6,21 @@ import {
   BOMB_GRAVITY_PX,
   BOMB_RADIUS_PX,
   CANNON_GRAB_PX,
+  CANNON_LIVES,
+  DIVER_SPEED_PX,
+  ENEMY_BOMB_RADIUS_PX,
+  ENEMY_GRAVITY_PX,
   aimAt,
+  cannonStruck,
   clampPower,
   fallCannon,
   launchVelocity,
   muzzle,
   hitPlane,
   planeHit,
+  shouldDropBomb,
   stepBomb,
+  stepDiver,
   stepPlane,
   trajectory,
   type Blast,
@@ -25,6 +32,8 @@ import { FrameClock, groundY, type ToyHost } from './host'
 import type { CannonOverlay } from './toyArt'
 
 const MAX_BOMBS = 20
+/** Seconds of play before the planes start fighting back (bombs, kamikaze dives). */
+const PEACEFUL_S = 15
 
 export interface CannonHost extends ToyHost {
   /** The cannon tool is active (the cannon only shows, and planes only fly, while it is). */
@@ -46,7 +55,10 @@ export interface CannonHost extends ToyHost {
 /**
  * The cannon game: place a cannon (it drops onto whatever is below), aim it by dragging or
  * with the arrow keys, fire bombs that fly ballistically and blow up the first drawn item
- * they touch, and shoot down little planes crossing the sky. Not part of the document.
+ * they touch, and shoot down little planes crossing the sky (two hits each). After a while
+ * the planes fight back: bombers drop bombs on the cannon (shoot them in the air) and the odd
+ * kamikaze plane dives at it. Three hits and the game is over; click or Enter plays again.
+ * Not part of the document.
  */
 export class CannonGame {
   private cannon: Cannon | null = null
@@ -60,6 +72,13 @@ export class CannonGame {
   private planes: Plane[] = []
   private nextPlaneAt = 0
   private planesDown = 0
+  /** Bombs dropped by planes, falling toward the cannon. */
+  private enemyBombs: Bomb[] = []
+  /** Times the cannon has been hit (CANNON_LIVES ends the game). */
+  private cannonHits = 0
+  private gameOver = false
+  /** Seconds played since the cannon was placed (or the game restarted). */
+  private playTime = 0
   private nextId = 0
   private clock = new FrameClock()
   /** Items + bounds a bomb can hit; rebuilt after the scene changes. */
@@ -88,7 +107,7 @@ export class CannonGame {
 
   /** Needs a new frame: something is flying, exploding, or the cannon is out (planes keep coming). */
   get animating(): boolean {
-    return this.out || this.bombs.length > 0 || this.blasts.length > 0 || this.planes.length > 0
+    return this.out || this.bombs.length > 0 || this.enemyBombs.length > 0 || this.blasts.length > 0 || this.planes.length > 0
   }
 
   /** A new sketch was opened: everything goes. */
@@ -99,10 +118,27 @@ export class CannonGame {
     this.blasts = []
     this.planes = []
     this.planesDown = 0
+    this.enemyBombs = []
+    this.cannonHits = 0
+    this.gameOver = false
+    this.playTime = 0
   }
 
   clearBombs(): void {
     this.bombs = []
+    this.enemyBombs = []
+  }
+
+  /** Play again after a game over: same cannon, fresh sky, full health. */
+  private restart(): void {
+    this.cannonHits = 0
+    this.planesDown = 0
+    this.gameOver = false
+    this.playTime = 0
+    this.planes = []
+    this.enemyBombs = []
+    this.nextPlaneAt = performance.now() + 1200
+    this.host.requestRender()
   }
 
   /** The drawing changed: bombs hit it as it is now, and the cannon may have lost its ground. */
@@ -122,6 +158,10 @@ export class CannonGame {
 
   /** Click on the cannon to grab it (drag aims, click fires), elsewhere to place it. Returns true to capture the pointer. */
   pointerDown(pointerId: number, sx: number, sy: number): boolean {
+    if (this.gameOver && this.cannon) {
+      this.restart()
+      return false
+    }
     if (this.cannon && this.isOverCannon(sx, sy)) {
       this.aiming = { pointerId, start: [sx, sy], moved: false }
       this.host.requestRender()
@@ -164,6 +204,11 @@ export class CannonGame {
   keyDown(key: string, shift: boolean): boolean {
     const c = this.cannon
     if (!c || !this.out) return false
+    if (this.gameOver) {
+      if (key !== 'enter') return false
+      this.restart()
+      return true
+    }
     const turn = ((shift ? 10 : 2) * Math.PI) / 180
     const step = shift ? 0.2 : 0.05
     const actions: Record<string, () => void> = {
@@ -194,7 +239,7 @@ export class CannonGame {
 
   private fire(): void {
     const c = this.cannon
-    if (!c) return
+    if (!c || this.gameOver) return
     const zoom = this.host.camera().zoom
     const [x, y] = muzzle(c, zoom)
     const [vx, vy] = launchVelocity(c, zoom)
@@ -235,50 +280,144 @@ export class CannonGame {
     const px = 1 / zoom // one screen pixel in world units
 
     if (this.cannon?.falling) fallCannon(this.cannon, dt, g, zoom, groundY(this.host), (x, y, r) => this.itemAt(x, y, r) !== null)
+    if (this.out && !this.gameOver) this.playTime += dt
 
-    this.stepPlanes(now, dt, g, px)
+    let booms = 0
+    const boom = (x: number, y: number) => {
+      booms++
+      this.blasts.push({ x, y, start: now, seed: Math.random() })
+      this.host.blast(x, y)
+    }
 
+    this.stepPlanes(now, dt, g, px, boom)
+    this.stepEnemyBombs(dt, zoom, boom)
+
+    // The cannon's bombs: a plane, a falling enemy bomb, or a drawn item.
     const margin = view.maxX - view.minX
     const hits = new Set<string>()
-    let booms = 0
+    const shotBombs = new Set<Bomb>()
     const flying: Bomb[] = []
     for (const b of this.bombs) {
-      const hit = stepBomb(b, dt, g, (x, y, r) => this.planes.find((p) => planeHit(p, x, y, r, zoom)) ?? this.itemAt(x, y, r))
+      const hit = stepBomb<string | Plane | Bomb>(
+        b,
+        dt,
+        g,
+        (x, y, r) =>
+          this.planes.find((p) => planeHit(p, x, y, r, zoom)) ??
+          // Enemy bombs are small and moving: a generous touch counts.
+          this.enemyBombs.find((e) => !shotBombs.has(e) && Math.hypot(e.x - x, e.y - y) <= (r + e.r) * 1.6) ??
+          this.itemAt(x, y, r),
+      )
       if (hit === null) {
         if (b.y - b.r <= view.maxY && b.x >= view.minX - margin && b.x <= view.maxX + margin) flying.push(b)
         continue
       }
-      booms++
-      this.blasts.push({ x: b.x, y: b.y, start: now, seed: Math.random() })
-      this.host.blast(b.x, b.y)
+      boom(b.x, b.y)
       if (typeof hit === 'string') hits.add(hit)
-      else if (hitPlane(hit, 120 * px)) this.planesDown++
+      else if ('diver' in hit) {
+        if (hitPlane(hit, 120 * px)) this.planesDown++
+      } else shotBombs.add(hit)
     }
     this.bombs = flying
+    if (shotBombs.size) this.enemyBombs = this.enemyBombs.filter((e) => !shotBombs.has(e))
     this.blasts = this.blasts.filter((b) => now - b.start < BLAST_MS)
     if (booms) this.host.boomSound()
     if (hits.size) this.host.destroy(hits)
   }
 
-  /** Planes come while the cannon is out; ones already going down finish their fall. */
-  private stepPlanes(now: number, dt: number, g: number, px: number): void {
-    const view = this.host.view()
-    if (!this.out) this.planes = this.planes.filter((p) => p.down)
-    else if (now >= this.nextPlaneAt) {
-      this.nextPlaneAt = now + 2200 + Math.random() * 2800
-      const top = view.minY + 110 * px // below the top toolbar and hint
-      const y = top + Math.random() * (view.maxY - view.minY) * 0.3
-      const vx = (90 + Math.random() * 110) * px
-      this.planes.push({ id: this.nextId++, x: view.minX - 30 * px, y, baseY: y, vx, vy: 0, t: 0, phase: Math.random() * 6.3, angle: 0, damaged: false, down: false, trail: [] })
+  /** The cannon was hit by an enemy bomb or a kamikaze plane; the third hit ends the game. */
+  private strikeCannon(boom: (x: number, y: number) => void): void {
+    const c = this.cannon
+    if (!c || this.gameOver) return
+    this.cannonHits++
+    if (this.cannonHits < CANNON_LIVES) return
+    this.gameOver = true
+    this.enemyBombs = []
+    const s = CANNON_GRAB_PX / this.host.camera().zoom
+    boom(c.x - s * 0.6, c.y - s * 0.3)
+    boom(c.x + s * 0.6, c.y - s * 0.5)
+  }
+
+  /** Enemy bombs fall (slowly) and burst on the cannon, a drawn item, or the ground. */
+  private stepEnemyBombs(dt: number, zoom: number, boom: (x: number, y: number) => void): void {
+    const c = this.cannon
+    if (!this.out || !c) {
+      this.enemyBombs = []
+      return
     }
+    const g = ENEMY_GRAVITY_PX / zoom
+    const floor = groundY(this.host)
+    const falling: Bomb[] = []
+    for (const b of this.enemyBombs) {
+      const hit = stepBomb(b, dt, g, (x, y, r) =>
+        cannonStruck(c, x, y, r, zoom) ? 'cannon' : y + r >= floor || this.itemAt(x, y, r) !== null ? 'ground' : null,
+      )
+      if (hit === null) {
+        falling.push(b)
+        continue
+      }
+      boom(b.x, b.y) // a drawing above the cannon shields it; the drawing itself is not harmed
+      if (hit === 'cannon') this.strikeCannon(boom)
+    }
+    this.enemyBombs = falling
+  }
+
+  /**
+   * Planes come from both sides while the cannon is out; ones already going down finish their fall.
+   * Once the peaceful start is over, bombers drop bombs on the cannon and now and then a kamikaze
+   * plane dives at it.
+   */
+  private stepPlanes(now: number, dt: number, g: number, px: number, boom: (x: number, y: number) => void): void {
+    const view = this.host.view()
+    const zoom = 1 / px
+    const c = this.cannon
+    const fighting = this.out && !this.gameOver && this.playTime >= PEACEFUL_S
+    if (!this.out) this.planes = this.planes.filter((p) => p.down)
+    else if (!this.gameOver && now >= this.nextPlaneAt) {
+      this.nextPlaneAt = now + 2200 + Math.random() * 2800
+      const base = { id: this.nextId++, vy: 0, t: 0, phase: Math.random() * 6.3, angle: 0, damaged: false, down: false, trail: [] }
+      if (fighting && c && !this.planes.some((p) => p.diver && !p.down) && Math.random() < 0.25) {
+        // Kamikaze: appears high above, somewhere across the sky, and dives at the cannon.
+        const x = view.minX + Math.random() * (view.maxX - view.minX)
+        const y = view.minY - 30 * px
+        this.planes.push({ ...base, x, y, baseY: y, vx: c.x < x ? -1 : 1, diver: true, bombsLeft: 0, aimErr: 0 })
+      } else {
+        const top = view.minY + 110 * px // below the top toolbar and hint
+        const y = top + Math.random() * (view.maxY - view.minY) * 0.3
+        const dir = Math.random() < 0.5 ? 1 : -1
+        const x = dir > 0 ? view.minX - 30 * px : view.maxX + 30 * px
+        const vx = dir * (90 + Math.random() * 110) * px
+        const bombsLeft = fighting && Math.random() < 0.6 ? 1 : 0
+        this.planes.push({ ...base, x, y, baseY: y, vx, diver: false, bombsLeft, aimErr: (Math.random() - 0.5) * 90 * px })
+      }
+    }
+    const eg = ENEMY_GRAVITY_PX * px
     for (const p of this.planes) {
-      stepPlane(p, dt, g * 0.5, 8 * px)
+      if (p.diver && !p.down) {
+        if (c && this.out && !this.gameOver) stepDiver(p, c.x, c.y, DIVER_SPEED_PX * px, dt)
+        else {
+          p.x += p.vx * dt
+          p.y += p.vy * dt
+        }
+        if (c && this.out && !this.gameOver && cannonStruck(c, p.x, p.y, 10 * px, zoom)) {
+          boom(p.x, p.y)
+          p.down = true
+          p.y = Infinity // gone in the blast (filtered out below)
+          this.strikeCannon(boom)
+        }
+      } else stepPlane(p, dt, g * 0.5, 8 * px)
+      if (fighting && c && shouldDropBomb(p, c, eg, zoom)) {
+        p.bombsLeft--
+        this.enemyBombs.push({ id: this.nextId++, x: p.x, y: p.y + 8 * px, vx: p.vx, vy: 0, r: ENEMY_BOMB_RADIUS_PX * px })
+      }
       if (p.down || p.damaged) {
         p.trail.push([p.x, p.y])
         if (p.trail.length > (p.down ? 18 : 10)) p.trail.shift()
       }
     }
-    this.planes = this.planes.filter((p) => p.x - 40 * px < view.maxX && p.y - 40 * px < view.maxY)
+    // Gone once off the far side (or below the view).
+    const m = 40 * px
+    this.planes = this.planes.filter((p) => p.x - m < view.maxX && p.x + m > view.minX && p.y - m < view.maxY)
   }
 
   /** What to draw this frame, in screen px. */
@@ -292,7 +431,14 @@ export class CannonGame {
       // While aiming, show the whole flight; otherwise just the first stretch.
       const aiming = !!this.aiming?.moved || now < this.aimGuideUntil
       const path = trajectory(c, cam.zoom, aiming ? 2.5 : 0.28).map((p) => toScreen(...p))
-      cannon = { x, y, angle: c.angle, power: c.power, aiming, path, score: this.planesDown }
+      const lives = CANNON_LIVES - this.cannonHits
+      cannon = { x, y, angle: c.angle, power: c.power, aiming, path: this.gameOver ? [] : path, score: this.planesDown, damage: this.cannonHits, lives }
+    }
+    let gameOver: CannonOverlay['gameOver'] = null
+    if (c && this.gameOver) {
+      const v = this.host.view()
+      const [x, y] = toScreen((v.minX + v.maxX) / 2, (v.minY + v.maxY) / 2)
+      gameOver = { x, y, score: this.planesDown }
     }
     return {
       cannon,
@@ -300,9 +446,14 @@ export class CannonGame {
         const [x, y] = toScreen(b.x, b.y)
         return { x, y, r: b.r * cam.zoom }
       }),
+      enemyBombs: this.enemyBombs.map((b) => {
+        const [x, y] = toScreen(b.x, b.y)
+        return { x, y, r: b.r * cam.zoom }
+      }),
+      gameOver,
       planes: this.planes.map((p) => {
         const [x, y] = toScreen(p.x, p.y)
-        return { x, y, angle: p.angle, t: p.t, damaged: p.damaged, down: p.down, trail: p.trail.map((q) => toScreen(...q)) }
+        return { x, y, angle: p.angle, t: p.t, dir: p.vx < 0 ? -1 : 1, diver: p.diver, damaged: p.damaged, down: p.down, trail: p.trail.map((q) => toScreen(...q)) }
       }),
       blasts: this.blasts.map((b) => {
         const [x, y] = toScreen(b.x, b.y)

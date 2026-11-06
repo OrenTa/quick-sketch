@@ -117,6 +117,55 @@ export interface Plane {
   down: boolean
   /** Recent positions while damaged or going down, for the smoke. */
   trail: [number, number][]
+  /** A kamikaze plane: comes down from the sky and dives slowly at the cannon. */
+  diver: boolean
+  /** Bombs this plane may still drop on the cannon. */
+  bombsLeft: number
+  /** Where it aims its bomb, relative to the cannon (world units): bombers are not perfect. */
+  aimErr: number
+}
+
+// ---- the planes fight back --------------------------------------------------------
+
+/** Enemy bombs fall slower than the cannon's, so there's time to shoot them. */
+export const ENEMY_GRAVITY_PX = 320 // px/s²
+export const ENEMY_BOMB_RADIUS_PX = 6
+/** Hits the cannon takes before the game is over. */
+export const CANNON_LIVES = 3
+/** Something within this distance (screen px) of the cannon's axle hits it. */
+export const CANNON_HIT_PX = 26
+export const DIVER_SPEED_PX = 85 // px/s
+
+/** Where a bomb dropped by this plane now would land at height `targetY` (world x). */
+export function enemyLandingX(p: Plane, targetY: number, g: number): number {
+  const h = targetY - p.y
+  if (h <= 0) return p.x
+  return p.x + p.vx * Math.sqrt((2 * h) / g)
+}
+
+/** A bomber drops when its bomb would land on (its slightly-off guess of) the cannon. */
+export function shouldDropBomb(p: Plane, c: Cannon, g: number, zoom: number): boolean {
+  if (p.down || p.diver || p.bombsLeft <= 0 || p.y >= c.y) return false
+  const ahead = (enemyLandingX(p, c.y, g) - (c.x + p.aimErr)) * Math.sign(p.vx)
+  return ahead >= 0 && ahead * zoom < 40
+}
+
+/** A kamikaze plane steers straight at (tx, ty) at `speed`; its nose points where it flies. */
+export function stepDiver(p: Plane, tx: number, ty: number, speed: number, dt: number): void {
+  p.t += dt
+  const dx = tx - p.x
+  const dy = ty - p.y
+  const d = Math.hypot(dx, dy) || 1
+  p.vx = (dx / d) * speed
+  p.vy = (dy / d) * speed
+  p.x += p.vx * dt
+  p.y += p.vy * dt
+  p.angle = Math.atan2(p.vy, Math.abs(p.vx)) // drawn mirrored when flying left
+}
+
+/** True if a circle at (x, y) with radius r (world units) touches the cannon. */
+export function cannonStruck(c: Cannon, x: number, y: number, r: number, zoom: number): boolean {
+  return Math.hypot(x - c.x, y - c.y) * zoom <= CANNON_HIT_PX + r * zoom
 }
 
 /** True if a bomb (circle at x, y with radius r) touches a flying plane. All world units. */
@@ -149,7 +198,7 @@ export function stepPlane(p: Plane, dt: number, g: number, bob: number): void {
   }
   p.vy += g * dt
   p.y += p.vy * dt
-  p.angle = Math.min(Math.PI * 0.45, p.angle + dt * 2.2) // nose dives
+  p.angle = Math.min(Math.PI * 0.45, p.angle + dt * 2.2) // nose dives (mirrored when flying left)
 }
 
 export function clampPower(p: number): number {
