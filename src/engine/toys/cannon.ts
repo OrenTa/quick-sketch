@@ -111,9 +111,11 @@ export interface Plane {
   phase: number
   /** Nose angle (radians, clockwise); dips while going down. */
   angle: number
-  /** Shot down: falling with a smoke trail. */
+  /** Hit once: changes color and trails a little smoke, but keeps flying. */
+  damaged: boolean
+  /** Shot down (second hit): falling with a smoke trail. */
   down: boolean
-  /** Recent positions while going down, for the smoke. */
+  /** Recent positions while damaged or going down, for the smoke. */
   trail: [number, number][]
 }
 
@@ -121,6 +123,20 @@ export interface Plane {
 export function planeHit(p: Plane, x: number, y: number, r: number, zoom: number): boolean {
   if (p.down) return false
   return Math.abs(x - p.x) * zoom <= PLANE_HALF_LEN_PX + r * zoom && Math.abs(y - p.y) * zoom <= PLANE_HALF_HEIGHT_PX + r * zoom
+}
+
+/**
+ * A bomb hit this plane: the first hit only damages it, the second shoots it down
+ * (a little jolt up, `jolt` world units/s, then it falls). Returns true if it went down.
+ */
+export function hitPlane(p: Plane, jolt: number): boolean {
+  if (!p.damaged) {
+    p.damaged = true
+    return false
+  }
+  p.down = true
+  p.vy = -jolt
+  return true
 }
 
 /** Fly (or fall) for `dt` seconds. `bob` is the bobbing amplitude, `g` gravity (world units). */

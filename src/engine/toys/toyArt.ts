@@ -24,6 +24,8 @@ export interface PlaneArt {
   y: number
   angle: number
   t: number
+  /** Hit once: orange with a thin smoke wisp. */
+  damaged: boolean
   down: boolean
   trail: [number, number][]
 }
@@ -145,14 +147,19 @@ function drawCannon(ctx: CanvasRenderingContext2D, c: CannonArt): void {
   ctx.fillText(label, c.x, c.y + 25)
 }
 
-/** A little line-drawn propeller plane flying right; smoke trail and a spin when shot down. */
+/**
+ * A little line-drawn propeller plane flying right. Hit once: orange with a thin smoke wisp;
+ * shot down: red, thick smoke trail and a nose dive.
+ */
 function drawPlane(ctx: CanvasRenderingContext2D, p: PlaneArt): void {
-  if (p.down) {
+  if (p.down || p.damaged) {
+    const size = p.down ? 5 : 2.5
+    const alpha = p.down ? 0.35 : 0.25
     p.trail.forEach(([x, y], i) => {
       const k = i / p.trail.length
       ctx.beginPath()
-      ctx.arc(x - 6, y, 3 + 5 * (1 - k), 0, Math.PI * 2)
-      ctx.fillStyle = `rgba(134, 142, 150, ${0.35 * k})`
+      ctx.arc(x - 6, y, 2 + size * (1 - k), 0, Math.PI * 2)
+      ctx.fillStyle = `rgba(134, 142, 150, ${alpha * k})`
       ctx.fill()
     })
   }
@@ -160,7 +167,7 @@ function drawPlane(ctx: CanvasRenderingContext2D, p: PlaneArt): void {
   ctx.translate(p.x, p.y)
   ctx.rotate(p.angle)
   ctx.scale(PLANE_SCALE, PLANE_SCALE)
-  ctx.strokeStyle = p.down ? '#e03131' : INK
+  ctx.strokeStyle = p.down ? '#e03131' : p.damaged ? '#f08c00' : INK
   ctx.lineWidth = 1.8 / PLANE_SCALE
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'

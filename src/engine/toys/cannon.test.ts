@@ -10,6 +10,7 @@ import {
   aimAt,
   elevationDegrees,
   fallCannon,
+  hitPlane,
   planeHit,
   stepPlane,
   launchVelocity,
@@ -84,14 +85,20 @@ describe('cannon', () => {
     expect(d.y + CANNON_FOOT_PX).toBeCloseTo(500, 0)
   })
 
-  it('planes fly right, can be hit, then fall nose-down', () => {
-    const p: Plane = { id: 1, x: 0, y: 100, baseY: 100, vx: 150, vy: 0, t: 0, phase: 0, angle: 0, down: false, trail: [] }
+  it('planes fly right, take two hits, then fall nose-down', () => {
+    const p: Plane = { id: 1, x: 0, y: 100, baseY: 100, vx: 150, vy: 0, t: 0, phase: 0, angle: 0, damaged: false, down: false, trail: [] }
     stepPlane(p, 1, 1500, 10)
     expect(p.x).toBe(150)
     expect(Math.abs(p.y - 100)).toBeLessThanOrEqual(10)
     expect(planeHit(p, p.x + PLANE_HALF_LEN_PX, p.y, 2, 1)).toBe(true)
     expect(planeHit(p, p.x, p.y + 40, 2, 1)).toBe(false)
-    p.down = true
+    // First hit only damages it: it keeps flying and can be hit again.
+    expect(hitPlane(p, 120)).toBe(false)
+    expect(p.damaged && !p.down).toBe(true)
+    expect(planeHit(p, p.x, p.y, 2, 1)).toBe(true)
+    // Second hit shoots it down.
+    expect(hitPlane(p, 120)).toBe(true)
+    expect(p.down).toBe(true)
     expect(planeHit(p, p.x, p.y, 2, 1)).toBe(false) // already going down
     const y0 = p.y
     stepPlane(p, 0.5, 1500, 10)

@@ -11,6 +11,7 @@ import {
   fallCannon,
   launchVelocity,
   muzzle,
+  hitPlane,
   planeHit,
   stepBomb,
   stepPlane,
@@ -251,11 +252,7 @@ export class CannonGame {
       this.blasts.push({ x: b.x, y: b.y, start: now, seed: Math.random() })
       this.host.blast(b.x, b.y)
       if (typeof hit === 'string') hits.add(hit)
-      else {
-        hit.down = true
-        hit.vy = -120 * px // a little jolt up, then down it goes
-        this.planesDown++
-      }
+      else if (hitPlane(hit, 120 * px)) this.planesDown++
     }
     this.bombs = flying
     this.blasts = this.blasts.filter((b) => now - b.start < BLAST_MS)
@@ -272,13 +269,13 @@ export class CannonGame {
       const top = view.minY + 110 * px // below the top toolbar and hint
       const y = top + Math.random() * (view.maxY - view.minY) * 0.3
       const vx = (90 + Math.random() * 110) * px
-      this.planes.push({ id: this.nextId++, x: view.minX - 30 * px, y, baseY: y, vx, vy: 0, t: 0, phase: Math.random() * 6.3, angle: 0, down: false, trail: [] })
+      this.planes.push({ id: this.nextId++, x: view.minX - 30 * px, y, baseY: y, vx, vy: 0, t: 0, phase: Math.random() * 6.3, angle: 0, damaged: false, down: false, trail: [] })
     }
     for (const p of this.planes) {
       stepPlane(p, dt, g * 0.5, 8 * px)
-      if (p.down) {
+      if (p.down || p.damaged) {
         p.trail.push([p.x, p.y])
-        if (p.trail.length > 18) p.trail.shift()
+        if (p.trail.length > (p.down ? 18 : 10)) p.trail.shift()
       }
     }
     this.planes = this.planes.filter((p) => p.x - 40 * px < view.maxX && p.y - 40 * px < view.maxY)
@@ -305,7 +302,7 @@ export class CannonGame {
       }),
       planes: this.planes.map((p) => {
         const [x, y] = toScreen(p.x, p.y)
-        return { x, y, angle: p.angle, t: p.t, down: p.down, trail: p.trail.map((q) => toScreen(...q)) }
+        return { x, y, angle: p.angle, t: p.t, damaged: p.damaged, down: p.down, trail: p.trail.map((q) => toScreen(...q)) }
       }),
       blasts: this.blasts.map((b) => {
         const [x, y] = toScreen(b.x, b.y)
