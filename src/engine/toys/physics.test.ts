@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_BOUNCE, PhysicsWorld, RESTITUTION, itemColliders, type Segment } from './physics'
-import type { SceneItem } from './types'
+import type { SceneItem } from '../types'
 
 const G = 2000
 const DT = 1 / 480

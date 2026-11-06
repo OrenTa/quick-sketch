@@ -1,4 +1,4 @@
-import { MAX_BOUNCE } from '../engine/physics'
+import { MAX_BOUNCE } from '../engine/toys/physics'
 import { BALL_BOUNCES, useAppStore } from '../store'
 import { keepCanvasFocus } from './ToolBar'
 

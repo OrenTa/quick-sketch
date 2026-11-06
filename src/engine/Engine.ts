@@ -1,28 +1,7 @@
 import { alignOffsets, type AlignEdge } from './align'
-import { planDrop } from './drop'
 import { fillTargetAt } from './fill'
 import { newId } from './id'
 import { fitRect, screenToWorld, visibleWorldRect, worldToScreen, zoomAt } from './camera'
-import { PhysicsWorld, itemColliders, type Ball } from './physics'
-import {
-  BLAST_MS,
-  BOMB_GRAVITY_PX,
-  BOMB_RADIUS_PX,
-  CANNON_GRAB_PX,
-  aimAt,
-  clampPower,
-  fallCannon,
-  launchVelocity,
-  muzzle,
-  planeHit,
-  stepBomb,
-  stepPlane,
-  trajectory,
-  type Blast,
-  type Bomb,
-  type Cannon,
-  type Plane,
-} from './cannon'
 import { CURVES, curveGeometry, type CurveParams } from './curves'
 import { LINE_HEIGHT, fitNodeHeight, fontSizeFor, labelFontSize, measureLabel, measureText } from './draw'
 import {
@@ -54,6 +33,10 @@ import {
 import { imageAssetIds, imageRegistry } from './images'
 import { isTypingTarget } from './keys'
 import { HANDLE_SIZE, Renderer } from './renderer'
+import { BallToy } from './toys/balls'
+import { CannonGame } from './toys/cannonGame'
+import { DropAnimation } from './toys/dropAnimation'
+import type { ToyHost } from './toys/host'
 import { Scene } from './scene'
 import { IDENTITY, isIdentity, scaleAbout, transformItem, translation, type Affine } from './transform'
 import {
@@ -114,7 +97,7 @@ export interface EngineHooks {
   onRequestTool(tool: Tool): void
   /** The document changed: 'items' for content, 'camera' for pan/zoom. Used for autosave. */
   onDocumentChange?(kind: 'items' | 'camera'): void
-  /** Bounce sound for the ball toy: intensity 0–1, pitch ~1. */
+  /** Bounce sound for the ball toy (also the thud of items landing under gravity): intensity 0–1, pitch ~1. */
   ballSound?: { bounce(intensity: number, pitch: number): void }
   /** Cannon toy sounds: firing and a bomb blowing something up. */
   cannonSound?: { fire(): void; boom(): void }
@@ -159,23 +142,10 @@ const DUPLICATE_OFFSET_PX = 16
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se'
 
-// Ball toy, in screen pixels (converted to world units with the current zoom).
-const BALL_RADIUS_PX = 11
-const GRAVITY_PX = 2200 // px/s²
-const SETTLE_PX = 45 // px/s — slower contacts don't bounce
-const MAX_THROW_PX = 2600 // px/s
-const PHYSICS_DT = 1 / 480 // small steps so fast balls can't skip through thin lines
-const MAX_BALLS = 30
 /** Paint-bucket cursor (hot spot at the drip). */
 const BUCKET_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M11 3 3.5 10.5a1.5 1.5 0 0 0 0 2.1l5.9 5.9a1.5 1.5 0 0 0 2.1 0L19 11z" fill="#fff"/><path d="M8 6.5 5 3.5"/><path d="M19 11c1.5 2 2.5 3.5 2.5 4.7a2 2 0 0 1-4 0c0-1.2 1-2.7 1.5-4.7z" fill="#1e1e1e"/></svg>',
 )}") 19 20, crosshair`
-// Drop everything: ground sits this far above the bottom of the view (clear of the bottom toolbar).
-const DROP_FLOOR_PX = 80
-const DROP_GRAVITY_PX = 2600 // px/s²
-/** Items closer than this (screen px) count as touching and fall together. */
-const DROP_TOUCH_PX = 2
-const BALL_COLORS = ['#e03131', '#f08c00', '#2f9e44', '#1971c2', '#7048e8', '#e64980', '#fab005', '#12b886']
 
 /** Gap between a box and one quick-added from its connection dot (world units). */
 const QUICK_ADD_GAP = 72
@@ -236,45 +206,10 @@ export class Engine {
   private erasing: { pointerId: number; ids: Set<string>; last: [number, number] } | null = null
   private editing: Editing | null = null
   private flow: FlowGesture | null = null
-  private physics = new PhysicsWorld()
-  private collidersDirty = true
-  private lastPhysicsTime = 0
-  private ballColor = 0
-  /** Ball being held (click-and-drag throws it). */
-  private held: { pointerId: number; ball: Ball; samples: [t: number, x: number, y: number][] } | null = null
-  /**
-   * "Drop everything" in progress: items fall (drawn offset, not yet moved in the scene);
-   * when the last one lands they're moved for real in one undo step.
-   */
-  private drop: {
-    start: number
-    items: SceneItem[]
-    dy: Map<string, number>
-    /** Arrows attached to falling boxes (re-routed every frame). */
-    followers: Set<string>
-    landed: Set<string>
-    g: number
-    duration: number
-    /** Commit as part of the previous undo step (the explosion that made things fall). */
-    join: boolean
-  } | null = null
-  /** Cannon toy (not saved): shown while the cannon tool is active. */
-  private cannon: Cannon | null = null
-  /** Dragging from the cannon aims it; a click without moving fires. */
-  private aiming: { pointerId: number; start: [number, number]; moved: boolean } | null = null
-  private overCannon = false
-  /** Show the whole flight path until this time (after aiming with the keys). */
-  private aimGuideUntil = 0
-  private bombs: Bomb[] = []
-  private blasts: Blast[] = []
-  private bombId = 0
-  private lastToyTime = 0
-  /** Little planes crossing the sky while the cannon is out. */
-  private planes: Plane[] = []
-  private nextPlaneAt = 0
-  private planesDown = 0
-  /** Items + bounds a bomb can hit; rebuilt after the scene changes. */
-  private targets: { item: SceneItem; b: Rect }[] | null = null
+  // Toys (not part of the document): bouncy balls, gravity, the cannon game.
+  private balls: BallToy
+  private drop: DropAnimation
+  private cannonGame: CannonGame
   /** Box whose connection dots are showing (pointer is on or near it). */
   private hoverNodeId: string | null = null
   private selected = new Set<string>()
@@ -309,14 +244,53 @@ export class Engine {
     private hooks: EngineHooks,
   ) {
     this.renderer = new Renderer(canvas)
-    this.scene.onChange = () => {
-      this.collidersDirty = true // balls bounce off the drawing as it is now
-      this.targets = null // ...and bombs blow up the drawing as it is now
-      if (this.drop) {
-        this.drop = null // something else changed the drawing: the items stay where they were
+    const host: ToyHost = {
+      camera: () => this.camera,
+      view: () => visibleWorldRect(this.camera, this.width, this.height),
+      items: () => this.scene.getItems(),
+      requestRender: () => this.requestRender(),
+    }
+    this.balls = new BallToy({
+      ...host,
+      nextBounce: () => hooks.getBallBounce?.(),
+      bounceSound: (intensity, pitch) => hooks.ballSound?.bounce(intensity, pitch),
+    })
+    this.drop = new DropAnimation({
+      ...host,
+      selected: () => this.selected,
+      withConnectors: (items) => this.withConnectors(items),
+      commit: (items, join) => this.scene.updateItems(items, { joinPrevious: join }),
+      invalidate: () => {
         this.committedDirty = true
-      }
-      if (this.cannon) this.cannon.falling = true // its ground may be gone: drop if nothing is under it
+        this.requestRender()
+      },
+      thud: (intensity) => hooks.ballSound?.bounce(intensity, 0.55),
+    })
+    this.cannonGame = new CannonGame({
+      ...host,
+      toolActive: () => this.tool === 'cannon',
+      editingId: () => this.editing?.item.id ?? null,
+      fireSound: () => hooks.cannonSound?.fire(),
+      boomSound: () => hooks.cannonSound?.boom(),
+      destroy: (ids) => {
+        // Gravity is on while the cannon is out: whatever stood on the blown-up item falls,
+        // in the same undo step as the explosion.
+        this.drop.finish() // land anything still falling first (the removal would cancel it)
+        this.scene.removeItems(this.withAttached(ids)) // a box takes its arrows with it
+        if (this.tool === 'cannon') this.drop.start(true)
+      },
+      blast: (x, y) => this.balls.blast(x, y),
+      settle: () => {
+        this.drop.finish()
+        this.drop.start()
+      },
+      cursorChanged: () => this.updateCursor(),
+    })
+    this.scene.onChange = () => {
+      // Toys react to the drawing as it is now; a fall in progress is abandoned (items stay put).
+      this.balls.sceneChanged()
+      this.cannonGame.sceneChanged()
+      this.drop.cancel()
       // Stop animating a curve that was undone, edited or erased.
       if (this.reveal && !this.scene.getItems().includes(this.reveal.item)) this.endReveal()
       // Undo/redo/erase can remove selected items; drop ids that no longer exist.
@@ -374,13 +348,8 @@ export class Engine {
 
   setTool(tool: Tool): void {
     this.tool = tool
-    this.aiming = null
-    this.overCannon = false
     if (tool !== 'select') this.setSelection([])
-    if (tool === 'cannon' && this.cannon && !this.busy) {
-      this.finishDrop()
-      this.startDrop() // gravity is on while the cannon is out
-    }
+    this.cannonGame.toolChanged(tool === 'cannon', !this.busy)
     this.updateCursor()
   }
 
@@ -389,7 +358,7 @@ export class Engine {
   /** Add a curve in the middle of the view, select it, and animate it drawing itself. */
   addCurve(family: CurveFamily, params: CurveParams, rainbow: boolean): void {
     this.finishReveal()
-    this.finishDrop()
+    this.drop.finish()
     if (this.busy) return
     const { color, size } = this.hooks.getBrush()
     const [cx, cy] = screenToWorld(this.camera, this.width / 2, this.height / 2)
@@ -415,7 +384,7 @@ export class Engine {
     const item = this.scene.getItems().find((i) => i.id === id)
     if (item?.type !== 'curve') return null
     this.finishReveal()
-    this.finishDrop()
+    this.drop.finish()
     const next: CurveItem = {
       ...item,
       ...(patch.rainbow !== undefined && { rainbow: patch.rainbow }),
@@ -536,15 +505,10 @@ export class Engine {
       this.hooks.onTextEdit(null)
     }
     this.selected = new Set()
-    this.held = null
-    this.physics.balls = [] // balls belong to the moment, not the sketch
-    this.cannon = null
-    this.drop = null
-    this.aiming = null
-    this.bombs = []
-    this.blasts = []
-    this.planes = []
-    this.planesDown = 0
+    // Toys belong to the moment, not the sketch.
+    this.balls.clear()
+    this.cannonGame.reset()
+    this.drop.cancel()
     this.camera = camera ?? { x: this.width / 2, y: this.height / 2, zoom: 1 }
     // Free the previous sketch's pictures and start loading this one's (off-screen ones too,
     // so exports and copies have them).
@@ -585,7 +549,7 @@ export class Engine {
   addImages(images: { assetId: string; width: number; height: number }[], at?: [number, number]): void {
     if (images.length === 0) return
     this.finishReveal()
-    this.finishDrop()
+    this.drop.finish()
     if (this.busy) return
     const [cx, cy] = screenToWorld(this.camera, ...(at ?? [this.width / 2, this.height / 2]))
     const maxW = (this.width * 0.7) / this.camera.zoom
@@ -934,14 +898,14 @@ export class Engine {
       this.editing !== null ||
       this.selecting !== null ||
       this.flow !== null ||
-      this.held !== null ||
-      this.aiming !== null
+      this.balls.holding ||
+      this.cannonGame.isAiming
     )
   }
 
   private onPointerDown = (e: PointerEvent) => {
     this.finishReveal()
-    this.finishDrop()
+    this.drop.finish()
     if (this.draft || this.erasing || this.selecting || this.panning || this.flow) return
     const [sx, sy] = this.local(e)
 
@@ -1017,14 +981,8 @@ export class Engine {
     }
 
     if (this.tool === 'ball') {
-      // Grab a new ball; releasing drops it (or throws it, if the pointer was moving).
-      if (this.physics.balls.length >= MAX_BALLS) this.physics.balls.shift()
-      const color = BALL_COLORS[this.ballColor++ % BALL_COLORS.length]
-      const bounce = this.hooks.getBallBounce?.()
-      const ball = this.physics.addBall({ x: wx, y: wy, vx: 0, vy: 0, r: BALL_RADIUS_PX / this.camera.zoom, color, held: true, bounce })
-      this.held = { pointerId: e.pointerId, ball, samples: [[e.timeStamp, wx, wy]] }
+      this.balls.grab(e.pointerId, wx, wy, e.timeStamp)
       this.canvas.setPointerCapture(e.pointerId)
-      this.requestRender()
       return
     }
 
@@ -1034,20 +992,7 @@ export class Engine {
     }
 
     if (this.tool === 'cannon') {
-      if (this.cannon && this.isOverCannon(sx, sy)) {
-        // Grab the cannon: drag to aim, or just click to fire.
-        this.aiming = { pointerId: e.pointerId, start: [sx, sy], moved: false }
-        this.canvas.setPointerCapture(e.pointerId)
-      } else {
-        // Place the cannon here (or move it), keeping its aim.
-        this.cannon = { angle: -Math.PI / 4, power: 0.6, ...this.cannon, x: wx, y: wy, falling: true, vy: 0 }
-        this.finishDrop()
-        this.startDrop() // gravity is on while the cannon is out
-        this.nextPlaneAt = Math.max(this.nextPlaneAt, performance.now() + 1200)
-        this.overCannon = true
-        this.updateCursor()
-      }
-      this.requestRender()
+      if (this.cannonGame.pointerDown(e.pointerId, sx, sy)) this.canvas.setPointerCapture(e.pointerId)
       return
     }
 
@@ -1089,29 +1034,8 @@ export class Engine {
       this.updateSelectGesture(e)
       return
     }
-    if (this.aiming && e.pointerId === this.aiming.pointerId && this.cannon) {
-      const [sx, sy] = this.local(e)
-      if (Math.hypot(sx - this.aiming.start[0], sy - this.aiming.start[1]) > 4) this.aiming.moved = true
-      if (this.aiming.moved) Object.assign(this.cannon, aimAt(this.cannon, ...screenToWorld(this.camera, sx, sy), this.camera.zoom))
-      this.requestRender()
-      return
-    }
-    if (this.tool === 'cannon' && this.cannon && !this.busy) {
-      const over = this.isOverCannon(...this.local(e))
-      if (over !== this.overCannon) {
-        this.overCannon = over
-        this.updateCursor()
-      }
-    }
-    if (this.held && e.pointerId === this.held.pointerId) {
-      const [wx, wy] = screenToWorld(this.camera, ...this.local(e))
-      this.held.ball.x = wx
-      this.held.ball.y = wy
-      this.held.samples.push([e.timeStamp, wx, wy])
-      if (this.held.samples.length > 8) this.held.samples.shift()
-      this.requestRender()
-      return
-    }
+    if (this.tool === 'cannon' && this.cannonGame.pointerMove(e.pointerId, ...this.local(e))) return
+    if (this.balls.drag(e.pointerId, ...screenToWorld(this.camera, ...this.local(e)), e.timeStamp)) return
     if (this.flow && e.pointerId === this.flow.pointerId) {
       const [sx, sy] = this.local(e)
       const [wx, wy] = screenToWorld(this.camera, sx, sy)
@@ -1227,35 +1151,8 @@ export class Engine {
       this.endFlowGesture()
       return
     }
-    if (this.aiming && e.pointerId === this.aiming.pointerId) {
-      const { moved } = this.aiming
-      this.aiming = null
-      if (!moved) this.fireCannon()
-      this.requestRender()
-      return
-    }
-    if (this.held && e.pointerId === this.held.pointerId) {
-      const { ball, samples } = this.held
-      this.held = null
-      // Throw velocity: pointer movement over roughly the last 80 ms.
-      const [t1, x1, y1] = samples[samples.length - 1]
-      const first = samples.find(([t]) => t1 - t <= 80) ?? samples[samples.length - 1]
-      const dt = (t1 - first[0]) / 1000
-      let vx = dt > 0.005 ? (x1 - first[1]) / dt : 0
-      let vy = dt > 0.005 ? (y1 - first[2]) / dt : 0
-      const max = MAX_THROW_PX / this.camera.zoom
-      const speed = Math.hypot(vx, vy)
-      if (speed > max) {
-        vx *= max / speed
-        vy *= max / speed
-      }
-      // A pointer that stopped before letting go just drops the ball.
-      if (e.timeStamp - t1 > 60) vx = vy = 0
-      Object.assign(ball, { vx, vy, held: false })
-      this.lastPhysicsTime = 0
-      this.requestRender()
-      return
-    }
+    if (this.cannonGame.pointerUp(e.pointerId)) return
+    if (this.balls.release(e.pointerId, e.timeStamp)) return
     if (this.draft && e.pointerId === this.draft.pointerId) {
       const { item } = this.draft
       this.draft = null
@@ -1672,34 +1569,20 @@ export class Engine {
     if (this.inputSuspended || isTypingTarget(e)) return
     if (!['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) {
       this.finishReveal()
-      this.finishDrop()
+      this.drop.finish()
     }
     const mod = e.metaKey || e.ctrlKey
     const key = e.key.toLowerCase()
 
-    if (key === 'escape' && (this.physics.balls.length || this.bombs.length) && !this.held) {
-      this.physics.balls = [] // Esc clears the balls and bombs in flight
-      this.bombs = []
+    if (key === 'escape' && !this.balls.holding) {
+      // Esc clears the balls and bombs in flight.
+      this.balls.clear()
+      this.cannonGame.clearBombs()
       this.requestRender()
     }
-    // Cannon: ←/→ turn the barrel, ↑/↓ change the power, Enter fires.
-    if (this.tool === 'cannon' && this.cannon && !mod && !this.busy) {
-      const turn = ((e.shiftKey ? 10 : 2) * Math.PI) / 180
-      const c = this.cannon
-      const actions: Record<string, () => void> = {
-        arrowleft: () => (c.angle -= turn),
-        arrowright: () => (c.angle += turn),
-        arrowup: () => (c.power = clampPower(c.power + (e.shiftKey ? 0.2 : 0.05))),
-        arrowdown: () => (c.power = clampPower(c.power - (e.shiftKey ? 0.2 : 0.05))),
-        enter: () => this.fireCannon(),
-      }
-      if (actions[key]) {
-        actions[key]()
-        this.aimGuideUntil = performance.now() + 1200 // show the full flight while adjusting
-        e.preventDefault()
-        this.requestRender()
-        return
-      }
+    if (this.tool === 'cannon' && !mod && !this.busy && this.cannonGame.keyDown(key, e.shiftKey)) {
+      e.preventDefault()
+      return
     }
     if (this.capture && key === 'escape') {
       e.preventDefault()
@@ -1837,31 +1720,6 @@ export class Engine {
     })
   }
 
-  /** Advance the bouncing balls to now; drop the ones that fell below the view. */
-  private stepPhysics(): void {
-    const now = performance.now()
-    const dt = this.lastPhysicsTime ? Math.min(0.05, (now - this.lastPhysicsTime) / 1000) : 0
-    this.lastPhysicsTime = now
-    if (this.collidersDirty) {
-      this.physics.setColliders(this.scene.getItems().flatMap(itemColliders))
-      this.collidersDirty = false
-    }
-    const zoom = this.camera.zoom
-    const sound = this.hooks.ballSound
-    const opts = {
-      gravity: GRAVITY_PX / zoom,
-      settleSpeed: SETTLE_PX / zoom,
-      onImpact: (b: Ball, speed: number) => sound?.bounce((speed * zoom) / 1500, BALL_RADIUS_PX / (b.r * zoom)),
-    }
-    const steps = Math.ceil(dt / PHYSICS_DT)
-    for (let i = 0; i < steps; i++) this.physics.step(dt / steps, opts)
-    const view = visibleWorldRect(this.camera, this.width, this.height)
-    const margin = view.maxX - view.minX
-    this.physics.removeWhere(
-      (b) => !b.held && (b.y - b.r > view.maxY || b.x < view.minX - margin || b.x > view.maxX + margin),
-    )
-  }
-
   // ---- paint bucket ------------------------------------------------------------
 
   /**
@@ -1870,11 +1728,9 @@ export class Engine {
    */
   private fillAt(x: number, y: number, color: string): void {
     const target = fillTargetAt(this.scene.getItems(), x, y)
-    if (!target || !('size' in target) || target.type === 'connector') return
-    if (target.type !== 'stroke' && target.type !== 'shape' && target.type !== 'curve' && target.type !== 'node') return
-    const next = { ...target, fill: color }
-    if (target.fill === color) delete (next as { fill?: string }).fill
-    this.scene.updateItems([next])
+    if (!target) return
+    const { fill, ...rest } = target
+    this.scene.updateItems([fill === color ? rest : { ...rest, fill: color }])
   }
 
   // ---- drop everything (gravity) -----------------------------------------------
@@ -1885,246 +1741,16 @@ export class Engine {
    */
   dropItems(): void {
     this.finishReveal()
-    this.finishDrop()
+    this.drop.finish()
     if (this.busy) return
-    this.startDrop()
-  }
-
-  /** Plan and start the falling animation (no-op if nothing would move). */
-  private startDrop(join = false): void {
-    const zoom = this.camera.zoom
-    const view = visibleWorldRect(this.camera, this.width, this.height)
-    const all = this.scene.getItems()
-    // Arrows attached to boxes follow their boxes; they neither fall on their own nor hold anything up.
-    const follower = (i: SceneItem) => i.type === 'connector' && ('nodeId' in i.from || 'nodeId' in i.to)
-    const useSelection = this.selected.size > 0
-    const movers = all.filter((i) => !follower(i) && (useSelection ? this.selected.has(i.id) : rectsIntersect(itemBounds(i), view)))
-    if (!movers.length) return
-    const moverIds = new Set(movers.map((i) => i.id))
-    const fixed = all.filter((i) => !moverIds.has(i.id) && !follower(i)).flatMap(itemColliders)
-    const floor = view.maxY - DROP_FLOOR_PX / zoom
-    const plan = planDrop(
-      movers.map((i) => ({ id: i.id, segs: itemColliders(i) })),
-      fixed,
-      floor,
-      DROP_TOUCH_PX / zoom,
-    )
-    const falling = movers.filter((i) => (plan.get(i.id) ?? 0) > 0.5 / zoom)
-    if (!falling.length) return
-    const g = DROP_GRAVITY_PX / zoom
-    const maxDy = Math.max(...falling.map((i) => plan.get(i.id)!))
-    const nodeIds = new Set(falling.filter((i) => i.type === 'node').map((i) => i.id))
-    this.drop = {
-      start: performance.now(),
-      items: falling,
-      dy: plan,
-      followers: new Set(attachedConnectorIds(all, nodeIds)),
-      landed: new Set(),
-      g,
-      duration: Math.sqrt((2 * maxDy) / g) * 1000,
-      join,
-    }
-    this.committedDirty = true
-    this.requestRender()
-  }
-
-  /** Arrows attached to falling boxes, re-routed to where the boxes are this frame. */
-  private dropFollowers(dropping: { item: SceneItem; dy: number }[] | null): SceneItem[] {
-    if (!dropping || !this.drop?.followers.size) return []
-    const nodes = dropping.filter((d) => d.item.type === 'node').map((d) => transformItem(d.item, translation(0, d.dy)))
-    return this.withConnectors(nodes).filter((i) => i.type === 'connector')
-  }
-
-  /** Land everything now and commit the move (one undo step). */
-  private finishDrop(): void {
-    const d = this.drop
-    if (!d) return
-    this.drop = null // before updating, so the scene change doesn't cancel it
-    const current = new Set(this.scene.getItems())
-    const moved = d.items.filter((i) => current.has(i)).map((i) => transformItem(i, translation(0, d.dy.get(i.id)!)))
-    this.committedDirty = true
-    if (moved.length) this.scene.updateItems(this.withConnectors(moved), { joinPrevious: d.join })
-    else this.requestRender()
-  }
-
-  /** How far each falling item has dropped so far; plays a thud as each one lands. */
-  private dropFrame(now: number): { item: SceneItem; dy: number }[] {
-    const d = this.drop!
-    const t = (now - d.start) / 1000
-    const fallen = (d.g * t * t) / 2
-    const zoom = this.camera.zoom
-    return d.items.map((item) => {
-      const total = d.dy.get(item.id)!
-      if (fallen >= total && !d.landed.has(item.id)) {
-        d.landed.add(item.id)
-        const speed = Math.sqrt(2 * d.g * total) * zoom // px/s at impact
-        this.hooks.ballSound?.bounce(Math.min(1, speed / 1800), 0.55)
-      }
-      return { item, dy: Math.min(total, fallen) }
-    })
-  }
-
-  // ---- cannon toy --------------------------------------------------------------
-
-  private isOverCannon(sx: number, sy: number): boolean {
-    if (!this.cannon) return false
-    const [cx, cy] = worldToScreen(this.camera, this.cannon.x, this.cannon.y)
-    return Math.hypot(sx - cx, sy - cy) <= CANNON_GRAB_PX
-  }
-
-  private fireCannon(): void {
-    const c = this.cannon
-    if (!c) return
-    const zoom = this.camera.zoom
-    const [x, y] = muzzle(c, zoom)
-    const [vx, vy] = launchVelocity(c, zoom)
-    if (this.bombs.length >= 20) this.bombs.shift()
-    this.bombs.push({ id: this.bombId++, x, y, vx, vy, r: BOMB_RADIUS_PX / zoom })
-    this.hooks.cannonSound?.fire()
-    this.requestRender()
-  }
-
-  /** The item a bomb at (x, y) touches, topmost first. */
-  private bombTarget(x: number, y: number, r: number): string | null {
-    this.targets ??= this.scene.getItems().map((item) => ({ item, b: itemBounds(item) }))
-    for (let i = this.targets.length - 1; i >= 0; i--) {
-      const { item, b } = this.targets[i]
-      if (x < b.minX - r || x > b.maxX + r || y < b.minY - r || y > b.maxY + r) continue
-      if (this.editing && this.editing.item.id === item.id) continue
-      if (itemHitTest(item, x, y, r)) return item.id
-    }
-    return null
-  }
-
-  private get cannonOut(): boolean {
-    return this.tool === 'cannon' && this.cannon !== null
-  }
-
-  /**
-   * Advance the cannon toys to now: the cannon dropping onto its ground, planes flying (or
-   * falling), and bombs — a bomb that touches a plane shoots it down; one that touches a drawn
-   * item blows the item up (one undo step per frame).
-   */
-  private stepCannonToys(now: number): void {
-    const dt = this.lastToyTime ? Math.min(0.05, (now - this.lastToyTime) / 1000) : 0
-    this.lastToyTime = now
-    const zoom = this.camera.zoom
-    const g = BOMB_GRAVITY_PX / zoom
-    const view = visibleWorldRect(this.camera, this.width, this.height)
-    const px = 1 / zoom // one screen pixel in world units
-
-    if (this.cannon?.falling) {
-      const floor = view.maxY - 80 * px // ground just above the bottom toolbar
-      fallCannon(this.cannon, dt, g, zoom, floor, (x, y, r) => this.bombTarget(x, y, r) !== null)
-    }
-
-    // Planes: only while the cannon is out; ones already going down finish their fall.
-    if (!this.cannonOut) this.planes = this.planes.filter((p) => p.down)
-    else if (now >= this.nextPlaneAt) {
-      this.nextPlaneAt = now + 2200 + Math.random() * 2800
-      const top = view.minY + 110 * px // below the top toolbar and hint
-      const y = top + Math.random() * (view.maxY - view.minY) * 0.3
-      const speed = (90 + Math.random() * 110) * px
-      this.planes.push({ id: this.bombId++, x: view.minX - 30 * px, y, baseY: y, vx: speed, vy: 0, t: 0, phase: Math.random() * 6.3, angle: 0, down: false, trail: [] })
-    }
-    for (const p of this.planes) {
-      stepPlane(p, dt, g * 0.5, 8 * px)
-      if (p.down) {
-        p.trail.push([p.x, p.y])
-        if (p.trail.length > 18) p.trail.shift()
-      }
-    }
-    this.planes = this.planes.filter((p) => p.x - 40 * px < view.maxX && p.y - 40 * px < view.maxY)
-
-    const margin = view.maxX - view.minX
-    const hits = new Set<string>()
-    let booms = 0
-    const flying: Bomb[] = []
-    for (const b of this.bombs) {
-      const hit = stepBomb(b, dt, g, (x, y, r) => {
-        const plane = this.planes.find((p) => planeHit(p, x, y, r, zoom))
-        if (plane) return plane
-        return this.bombTarget(x, y, r)
-      })
-      if (hit === null) {
-        if (b.y - b.r <= view.maxY && b.x >= view.minX - margin && b.x <= view.maxX + margin) flying.push(b)
-        continue
-      }
-      booms++
-      this.explode(b.x, b.y, now)
-      if (typeof hit === 'string') hits.add(hit)
-      else {
-        hit.down = true
-        hit.vy = -120 * px // a little jolt up, then down it goes
-        this.planesDown++
-      }
-    }
-    this.bombs = flying
-    if (booms) this.hooks.cannonSound?.boom()
-    if (hits.size) {
-      // Gravity is on while the cannon is out: whatever stood on the blown-up item falls.
-      this.finishDrop() // land anything still falling first (the removal would cancel it)
-      this.scene.removeItems(this.withAttached(hits)) // a box takes its arrows with it
-      if (this.cannonOut) this.startDrop(true) // one ⌘Z brings back the item and un-drops the rest
-    }
-  }
-
-  private explode(x: number, y: number, now: number): void {
-    this.blasts.push({ x, y, start: now, seed: Math.random() })
-    // Nearby balls get blown away.
-    const reach = 90 / this.camera.zoom
-    for (const ball of this.physics.balls) {
-      const dx = ball.x - x
-      const dy = ball.y - y
-      const d = Math.hypot(dx, dy)
-      if (ball.held || d > reach) continue
-      const kick = ((1 - d / reach) * 1400) / this.camera.zoom
-      ball.vx += (dx / (d || 1)) * kick
-      ball.vy += (dy / (d || 1)) * kick - kick * 0.3
-    }
-  }
-
-  /** Cannon, bombs and explosions in screen px for the renderer. */
-  private cannonOverlay(now: number) {
-    const cam = this.camera
-    const c = this.cannon && this.tool === 'cannon' ? this.cannon : null
-    let cannon = null
-    if (c) {
-      const [x, y] = worldToScreen(cam, c.x, c.y)
-      // While aiming, show the whole flight; otherwise just the first stretch.
-      const aiming = !!this.aiming?.moved || now < this.aimGuideUntil
-      const path = trajectory(c, cam.zoom, aiming ? 2.5 : 0.28).map((p) => worldToScreen(cam, ...p))
-      cannon = { x, y, angle: c.angle, power: c.power, aiming, path, score: this.planesDown }
-    }
-    this.blasts = this.blasts.filter((b) => now - b.start < BLAST_MS)
-    return {
-      cannon,
-      bombs: this.bombs.map((b) => {
-        const [x, y] = worldToScreen(cam, b.x, b.y)
-        return { x, y, r: b.r * cam.zoom }
-      }),
-      planes: this.planes.map((p) => {
-        const [x, y] = worldToScreen(cam, p.x, p.y)
-        return { x, y, angle: p.angle, t: p.t, down: p.down, trail: p.trail.map((q) => worldToScreen(cam, ...q)) }
-      }),
-      blasts: this.blasts.map((b) => {
-        const [x, y] = worldToScreen(cam, b.x, b.y)
-        return { x, y, t: (now - b.start) / BLAST_MS, seed: b.seed }
-      }),
-    }
+    this.drop.start()
   }
 
   private renderNow(): void {
     const now = performance.now()
-    if (this.drop && now - this.drop.start >= this.drop.duration + 30) {
-      this.dropFrame(now) // last thuds
-      this.finishDrop()
-    }
-    const dropping = this.drop ? this.dropFrame(now) : null
-    const toys = this.bombs.length || this.planes.length || this.cannonOut
-    if (toys) this.stepCannonToys(now)
-    else this.lastToyTime = 0
-    if (this.physics.balls.length) this.stepPhysics()
+    const falling = this.drop.frame(now)
+    this.cannonGame.step(now)
+    this.balls.step(now)
     let revealProgress: number | null = null
     if (this.reveal) {
       const t = (performance.now() - this.reveal.start) / this.reveal.duration
@@ -2146,10 +1772,7 @@ export class Engine {
       if (preview) for (const id of preview.ids) hidden.add(id)
       if (this.flow?.kind === 'reconnect') hidden.add(this.flow.connId)
       if (this.reveal) hidden.add(this.reveal.item.id) // drawn progressively on top instead
-      if (this.drop) {
-        for (const i of this.drop.items) hidden.add(i.id)
-        for (const id of this.drop.followers) hidden.add(id)
-      }
+      for (const id of this.drop.hiddenIds()) hidden.add(id)
       this.renderer.renderCommitted(this.scene.getItems(), this.camera, {
         faded: this.erasing?.ids,
         hidden,
@@ -2193,8 +1816,8 @@ export class Engine {
     this.renderer.composite(this.camera, {
       draft: this.draft?.item ?? null,
       moving: transform ? { items: transform.items.filter((i) => i.type !== 'connector'), m: transform.m } : null,
-      extras: [...(preview?.extras ?? []), ...this.flowDraft(), ...this.dropFollowers(dropping)],
-      dropping,
+      extras: [...(preview?.extras ?? []), ...this.flowDraft(), ...(falling?.followers ?? [])],
+      dropping: falling?.dropping ?? null,
       connectionDots,
       highlight,
       endpointHandles,
@@ -2203,13 +1826,11 @@ export class Engine {
       eraser: showEraser && !this.capture ? { x: this.hover![0], y: this.hover![1], r: ERASER_RADIUS_PX } : null,
       capture: this.capture ? { rect: this.captureScreenRect() } : null,
       reveal: revealProgress !== null ? { item: this.reveal!.item, progress: revealProgress } : null,
-      balls: this.physics.balls,
-      ...this.cannonOverlay(now),
+      balls: this.balls.balls,
+      cannonGame: this.cannonGame.overlay(now),
     })
-    if (this.bombs.length || this.blasts.length || this.planes.length || this.cannonOut || this.drop) this.requestRender()
-    if (revealProgress !== null) this.requestRender() // next animation frame
-    if (this.physics.balls.length) this.requestRender()
-    else this.lastPhysicsTime = 0
+    // Keep animating while anything moves.
+    if (revealProgress !== null || this.drop.active || this.balls.animating || this.cannonGame.animating) this.requestRender()
   }
 
   private captureScreenRect(): Rect | null {
@@ -2278,24 +1899,28 @@ export class Engine {
   }
 
   private updateCursor(): void {
-    this.canvas.style.cursor = this.panning
-      ? 'grabbing'
-      : this.spaceDown
-        ? 'grab'
-        : this.capture
-          ? 'crosshair'
-          : this.tool === 'eraser'
-            ? 'none' // the renderer draws the eraser outline instead
-            : this.tool === 'text'
-              ? 'text'
-              : this.tool === 'fill'
-                ? BUCKET_CURSOR
-              : this.tool === 'select'
-                ? 'default'
-                : this.tool === 'cannon' && (this.overCannon || this.aiming)
-                  ? 'pointer'
-                  : 'crosshair'
+    this.canvas.style.cursor = this.cursor()
     this.requestRender()
+  }
+
+  private cursor(): string {
+    if (this.panning) return 'grabbing'
+    if (this.spaceDown) return 'grab'
+    if (this.capture) return 'crosshair'
+    switch (this.tool) {
+      case 'eraser':
+        return 'none' // the renderer draws the eraser outline instead
+      case 'text':
+        return 'text'
+      case 'fill':
+        return BUCKET_CURSOR
+      case 'select':
+        return 'default'
+      case 'cannon':
+        return this.cannonGame.wantsPointer ? 'pointer' : 'crosshair'
+      default:
+        return 'crosshair'
+    }
   }
 
   private samples(e: PointerEvent): PointerEvent[] {

@@ -67,6 +67,8 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
     copy-area mode, curve reveal animation, render scheduling. Talks to the UI only through `EngineHooks`.
   - `scene.ts` — ordered `SceneItem[]` + command-based undo (`add` / `remove` / `update`);
     `updateItems(..., { coalesceKey })` merges a continuous gesture (slider drag) into one undo step.
+    `{ joinPrevious }` folds an update into the previous step (a `group` command) — used for
+    "explosion + things falling".
   - `types.ts` — items: `stroke`, `shape`, `text`, `curve`, `image`, `node` (flowchart box), `connector`. **Items are immutable**: updates replace
     the object, so the renderer caches geometry in a `WeakMap` keyed by item.
   - `renderer.ts` — two layers: offscreen committed layer (redrawn only on scene/camera change) +
@@ -77,10 +79,19 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
     `images.ts` (decoded-image registry: sync `get` for drawing, async `load`, downscale + content hash),
     `align.ts` (pure align offsets),
     `flow.ts` (pure flowchart logic: side points, elbow routing, re-routing, attach-side choice, word wrap),
-    `physics.ts` (ball toy: items → capsule colliders, spatial grid, sub-stepped gravity/bounce/roll),
-    `fill.ts` (fillable interiors as even-odd polygons, inside test, bucket target),
-    `drop.ts` (gravity: exact capsule drop distance, touching clusters, bottom-up settle plan),
-    `cannon.ts` (cannon toy: aim, launch, trajectory, swept bomb stepping; hits use `itemHitTest`).
+    `fill.ts` (paint bucket: fillable interiors as even-odd polygons, inside test, bucket target).
+  - `colors.ts` (paper/ink colors shared by renderer and toy art).
+  - `toys/` — the playful, non-document features, each a small class the Engine routes input to and
+    asks what to draw. Each talks back only through a host interface (`toys/host.ts`: camera, view,
+    items, requestRender; plus `groundY` 80 px above the view bottom and a `FrameClock`):
+    - `balls.ts` (`BallToy`: grab/throw, stepping) on `physics.ts` (capsule colliders, spatial grid,
+      sub-stepped gravity/bounce/roll).
+    - `dropAnimation.ts` (`DropAnimation`: gravity fall animation + one-undo-step commit) on `drop.ts`
+      (exact capsule drop distance, touching clusters, bottom-up settle plan).
+    - `cannonGame.ts` (`CannonGame`: cannon, aiming, bombs, planes, blasts, score) on `cannon.ts`
+      (aim, launch, trajectory, swept bomb stepping, cannon fall, planes).
+    - `toyArt.ts` (drawings of the ball, cannon, plane, bomb, explosion).
+    New toys should follow this pattern instead of adding fields to `Engine.ts`.
 - `src/storage/` — `db.ts` (IndexedDB via `idb`: `sketches` + lightweight `summaries` stores),
   `sketches.ts` (`SketchManager`: debounced autosave, thumbnails, open/new/rename/delete).
 - `src/audio/pencil.ts` — Web Audio pencil synth (band-passed noise + crackle, driven by pen speed);

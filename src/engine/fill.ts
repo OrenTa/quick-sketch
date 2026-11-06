@@ -1,5 +1,5 @@
 import { curveGeometry } from './curves'
-import type { SceneItem, StrokeItem } from './types'
+import type { FillableItem, SceneItem, StrokeItem } from './types'
 
 /**
  * Filling closed shapes with color (the paint-bucket tool).
@@ -130,6 +130,10 @@ export function fillShape(item: SceneItem): FillShape | null {
   return shape
 }
 
+function isFillable(item: SceneItem): item is FillableItem {
+  return item.type === 'stroke' || item.type === 'shape' || item.type === 'curve' || item.type === 'node'
+}
+
 export function canFill(item: SceneItem): boolean {
   return fillShape(item) !== null
 }
@@ -150,11 +154,11 @@ export function fillContains(item: SceneItem, x: number, y: number): boolean {
 }
 
 /** The item a bucket click at (x, y) fills: the smallest one whose interior contains the point. */
-export function fillTargetAt(items: readonly SceneItem[], x: number, y: number): SceneItem | null {
-  let best: SceneItem | null = null
+export function fillTargetAt(items: readonly SceneItem[], x: number, y: number): FillableItem | null {
+  let best: FillableItem | null = null
   let bestArea = Infinity
   for (const item of items) {
-    if (!fillContains(item, x, y)) continue
+    if (!isFillable(item) || !fillContains(item, x, y)) continue
     const s = fillShape(item)!
     const area = (s.maxX - s.minX) * (s.maxY - s.minY)
     if (area <= bestArea) {

@@ -1,7 +1,7 @@
-import { curveGeometry, curveLineWidth } from './curves'
-import { flowLineWidth } from './flow'
-import { shapeSegments } from './geometry'
-import type { SceneItem } from './types'
+import { curveGeometry, curveLineWidth } from '../curves'
+import { flowLineWidth } from '../flow'
+import { shapeSegments } from '../geometry'
+import type { SceneItem } from '../types'
 
 /**
  * A tiny 2D physics toy: balls with gravity bouncing off everything on the canvas.
