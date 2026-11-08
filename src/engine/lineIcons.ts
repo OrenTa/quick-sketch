@@ -1,3 +1,4 @@
+import { scaleBySize } from './sizeScale'
 import type { IconItem, IconKind } from './types'
 
 /**
@@ -187,7 +188,7 @@ export function iconPath(kind: IconKind): Path2D {
 
 /** Brush size (S/M/L) → icon line width on the 24-unit grid. */
 export function iconGridStroke(size: number): number {
-  return ({ 4: 0.9, 8: 1.3, 16: 2 } as Record<number, number>)[size] ?? Math.max(0.7, size * 0.16)
+  return scaleBySize(size, [[4, 0.9], [8, 1.3], [16, 2]], 0.6)
 }
 
 /** The square (in the item's box, centered) the 24-grid icon is drawn in. */

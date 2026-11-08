@@ -100,7 +100,7 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onO
             onStyle({ size: s.value })
           }}
         >
-          <span style={{ width: s.value + 2, height: s.value + 2 }} />
+          <span style={{ width: Math.min(s.value, 18) + 2, height: Math.min(s.value, 18) + 2 }} />
         </button>
       ))}
 

@@ -3,9 +3,12 @@ import type { EngineState } from './engine/Engine'
 import type { IconKind, NodeShape, Tool } from './engine/types'
 
 export const BRUSH_SIZES = [
+  { label: 'Hairline', value: 2 },
   { label: 'Small', value: 4 },
   { label: 'Medium', value: 8 },
+  { label: 'Thick', value: 12 },
   { label: 'Large', value: 16 },
+  { label: 'Huge', value: 24 },
 ] as const
 
 export const PALETTE = [

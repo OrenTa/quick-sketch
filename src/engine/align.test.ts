@@ -18,6 +18,14 @@ describe('alignOffsets', () => {
   it('aligns bottom edges to the lowest item', () => {
     expect(alignOffsets([a, b, c], 'bottom')).toEqual([[0, 40], [0, 0], [0, 20]])
   })
+  it('centers horizontally on the group middle (same x)', () => {
+    // group spans x 0..200 → center 100
+    expect(alignOffsets([a, b, c], 'centerX')).toEqual([[75, 0], [-10, 0], [-15, 0]])
+  })
+  it('centers vertically on the group middle (same y)', () => {
+    // group spans y 0..80 → center 40
+    expect(alignOffsets([a, b, c], 'centerY')).toEqual([[0, 15], [0, 0], [0, -15]])
+  })
   it('handles empty input', () => {
     expect(alignOffsets([], 'left')).toEqual([])
   })

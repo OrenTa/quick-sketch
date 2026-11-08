@@ -1,3 +1,4 @@
+import { scaleBySize } from './sizeScale'
 import type { ConnectorEnd, ConnectorItem, NodeItem, NodeShape, SceneItem, Side } from './types'
 
 /**
@@ -28,7 +29,7 @@ export const DEFAULT_NODE_SIZE: Record<NodeShape, { width: number; height: numbe
 
 /** Brush size (S/M/L) → box text size. */
 export function nodeFontSize(size: number): number {
-  return ({ 4: 14, 8: 18, 16: 26 } as Record<number, number>)[size] ?? Math.round(size * 2)
+  return Math.round(scaleBySize(size, [[4, 14], [8, 18], [16, 26]], 10))
 }
 
 /** Brush size → border / connector line width. */

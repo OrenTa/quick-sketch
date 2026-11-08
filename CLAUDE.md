@@ -8,10 +8,10 @@ _Last updated: 2026-11-08. Git tag `working-2026-11-05` marks the earlier fully 
 
 ## Working features (all verified in a real browser)
 - **Drawing:** pen (perfect-freehand, pressure simulated from speed), line, arrow, rectangle, ellipse
-  (⇧ constrains), multi-line text, whole-stroke eraser, 8 colors + custom, S/M/L sizes.
+  (⇧ constrains), multi-line text, whole-stroke eraser, 8 colors + custom, 6 line widths (2/4/8/12/16/24; text, box and icon sizes interpolate via `sizeScale.ts`).
 - **Canvas:** infinite, two-finger pan, pinch / ⌘-scroll zoom (10–800%), fit to content (⇧1), dot grid.
 - **Select tool (V):** click / ⇧-click / box-select, move, corner-resize, restyle selection,
-  duplicate (⌘D), delete, arrow-key nudge, align left/right/top/bottom (⌥A/⌥D/⌥W/⌥S or
+  duplicate (⌘D), delete, arrow-key nudge, align left/right/top/bottom + center horizontally/vertically (⌥A/⌥D/⌥W/⌥S/⌥C/⌥V or
   selection-bar buttons, shown for 2+ items; attached arrows re-route, free arrows move), double-click text to edit. ⌘A selects all.
 - **Undo/redo:** unlimited per session, one step per gesture.
 - **Persistence:** autosave to IndexedDB (~0.4 s after a change), last sketch + view restored on launch,
@@ -61,7 +61,7 @@ _Last updated: 2026-11-08. Git tag `working-2026-11-05` marks the earlier fully 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (154: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
+npm test               # vitest unit tests (156: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}

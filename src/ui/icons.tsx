@@ -328,3 +328,19 @@ export const OpenFileIcon = () => (
     <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
   </Icon>
 )
+
+export const AlignCenterXIcon = () => (
+  <Icon>
+    <path d="M12 3v18" />
+    <rect x="5" y="6" width="14" height="4" rx="1" />
+    <rect x="8" y="14" width="8" height="4" rx="1" />
+  </Icon>
+)
+
+export const AlignCenterYIcon = () => (
+  <Icon>
+    <path d="M3 12h18" />
+    <rect x="6" y="5" width="4" height="14" rx="1" />
+    <rect x="14" y="8" width="4" height="8" rx="1" />
+  </Icon>
+)

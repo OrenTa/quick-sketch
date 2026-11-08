@@ -1802,7 +1802,7 @@ export class Engine {
         return
       }
       // ⌥A / ⌥D / ⌥W / ⌥S — align left / right / top / bottom (by key position: ⌥ changes the character on a Mac).
-      const alignKeys: Record<string, AlignEdge> = { KeyA: 'left', KeyD: 'right', KeyW: 'top', KeyS: 'bottom' }
+      const alignKeys: Record<string, AlignEdge> = { KeyA: 'left', KeyD: 'right', KeyW: 'top', KeyS: 'bottom', KeyC: 'centerX', KeyV: 'centerY' }
       if (e.altKey && !mod && !e.shiftKey && alignKeys[e.code]) {
         e.preventDefault()
         this.alignSelection(alignKeys[e.code])

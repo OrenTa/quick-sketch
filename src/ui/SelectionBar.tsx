@@ -6,6 +6,8 @@ import { HeadPicker } from './HeadPicker'
 import { NODE_SHAPES } from './FlowMenu'
 import {
   AlignBottomIcon,
+  AlignCenterXIcon,
+  AlignCenterYIcon,
   AlignLeftIcon,
   AlignRightIcon,
   AlignTopIcon,
@@ -20,8 +22,10 @@ import { keepCanvasFocus } from './ToolBar'
 
 const ALIGN: { edge: AlignEdge; label: string; keys: string; icon: () => JSX.Element }[] = [
   { edge: 'left', label: 'Align left', keys: '⌥A', icon: AlignLeftIcon },
+  { edge: 'centerX', label: 'Center horizontally (same middle line, left-right)', keys: '⌥C', icon: AlignCenterXIcon },
   { edge: 'right', label: 'Align right', keys: '⌥D', icon: AlignRightIcon },
   { edge: 'top', label: 'Align top', keys: '⌥W', icon: AlignTopIcon },
+  { edge: 'centerY', label: 'Center vertically (same middle line, up-down)', keys: '⌥V', icon: AlignCenterYIcon },
   { edge: 'bottom', label: 'Align bottom', keys: '⌥S', icon: AlignBottomIcon },
 ]
 

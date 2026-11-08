@@ -1,3 +1,4 @@
+import { scaleBySize } from './sizeScale'
 import { curveGeometry, curveLineWidth, rainbowColor, type Pt } from './curves'
 import { flowLineWidth, nodeFontSize, nodeHeightForLines, nodeTextWidth, polylineMidpoint, wrapText } from './flow'
 import { arrowHeadSize } from './geometry'
@@ -19,7 +20,7 @@ export const LINE_HEIGHT = 1.25
 
 /** Brush size (S/M/L) → font size for text, in world units. */
 export function fontSizeFor(brushSize: number): number {
-  return ({ 4: 16, 8: 24, 16: 40 } as Record<number, number>)[brushSize] ?? Math.round(brushSize * 3)
+  return Math.round(scaleBySize(brushSize, [[4, 16], [8, 24], [16, 40]], 10))
 }
 
 export function cssFont(fontSize: number): string {
