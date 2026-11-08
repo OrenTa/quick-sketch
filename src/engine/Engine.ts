@@ -1,5 +1,5 @@
 import { alignOffsets, type AlignEdge } from './align'
-import { fillTargetAt } from './fill'
+import { canFill, fillTargetAt } from './fill'
 import { newId } from './id'
 import { fitRect, screenToWorld, visibleWorldRect, worldToScreen, zoomAt } from './camera'
 import { CURVES, curveGeometry, type CurveParams } from './curves'
@@ -32,6 +32,9 @@ import {
 } from './geometry'
 import { imageAssetIds, imageRegistry } from './images'
 import { isTypingTarget } from './keys'
+import { shapeHeads } from './heads'
+import { DEFAULT_ICON_SIZE } from './lineIcons'
+import { snapPoint, type SnapResult } from './snap'
 import { HANDLE_SIZE, Renderer } from './renderer'
 import { BallToy } from './toys/balls'
 import { CannonGame } from './toys/cannonGame'
@@ -46,7 +49,10 @@ import {
   type ConnectorEnd,
   type ConnectorItem,
   type CurveItem,
+  type IconItem,
+  type IconKind,
   type ImageItem,
+  type LineHead,
   type NodeItem,
   type NodeShape,
   type Side,
@@ -68,6 +74,10 @@ export interface EngineState {
   /** What kinds of flowchart items are selected (drives the selection bar's flow buttons). */
   selectionHasNodes: boolean
   selectionHasConnectors: boolean
+  /** Some selected item has an inside that can be colored (box, rectangle, ellipse, icon, closed drawing). */
+  selectionFillable: boolean
+  /** Ends of the selected lines / arrows: each is the shared head, or null when they differ. Null when no line is selected. */
+  selectionHeads: { start: LineHead | null; end: LineHead | null } | null
 }
 
 /** Where and how the UI should show the text-editing overlay. */
@@ -89,6 +99,8 @@ export interface EngineHooks {
   getBrush(): { color: string; size: number }
   /** Shape for new boxes and routing for new arrows. */
   getFlowStyle?(): { shape: NodeShape; routing: 'elbow' | 'straight' }
+  /** Which icon the Icon tool places. */
+  getIconKind?(): IconKind
   /** Bounciness (0–0.95) for the next ball dropped with the ball tool. */
   getBallBounce?(): number
   onStateChange(state: EngineState): void
@@ -114,6 +126,8 @@ export interface StyleChange {
   color?: string
   /** Brush size: line width for strokes/shapes, mapped to font size for text. */
   size?: number
+  /** Inside color for boxes, rectangles, ellipses, icons and closed drawings; `null` removes it. */
+  fill?: string | null
 }
 
 /** Safari-only pinch events (not in the TS DOM lib). */
@@ -139,6 +153,8 @@ const MIN_SCALE = 0.05
 /** New curves fill this fraction of the shorter viewport side. */
 const CURVE_VIEW_FRACTION = 0.62
 const DUPLICATE_OFFSET_PX = 16
+/** Line ends snap to boxes and lines within this many CSS px. */
+const SNAP_PX = 10
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se'
 
@@ -206,6 +222,12 @@ export class Engine {
   private erasing: { pointerId: number; ids: Set<string>; last: [number, number] } | null = null
   private editing: Editing | null = null
   private flow: FlowGesture | null = null
+  /** Dragging an end of the selected line/arrow. */
+  private lineDrag: { pointerId: number; item: ShapeItem; which: 'start' | 'end'; end: [number, number] } | null = null
+  /** Placing an icon: click for the default size, drag to size it. */
+  private iconDrag: { pointerId: number; start: [number, number]; end: [number, number]; icon: IconKind } | null = null
+  /** The snap a line end would land on right now (shown as a ring). */
+  private snapHint: SnapResult | null = null
   // Toys (not part of the document): bouncy balls, gravity, the cannon game.
   private balls: BallToy
   private drop: DropAnimation
@@ -524,6 +546,13 @@ export class Engine {
     const updated = this.selectedItems().map((item): SceneItem => {
       if (item.type === 'image') return item // color and size don't apply to pictures
       let next: SceneItem = change.color ? { ...item, color: change.color } : item
+      if (change.fill !== undefined && this.canFillItem(next)) {
+        if (change.fill) next = { ...next, fill: change.fill } as SceneItem
+        else {
+          const { fill: _removed, ...rest } = next as SceneItem & { fill?: string }
+          next = rest as SceneItem
+        }
+      }
       if (change.size !== undefined) {
         if (next.type === 'text') {
           const fontSize = fontSizeFor(change.size)
@@ -533,12 +562,84 @@ export class Engine {
         } else if (next.type === 'connector') {
           next = { ...next, size: change.size, ...measureLabel(next.label, change.size) }
         } else {
-          next = { ...next, size: change.size }
+          next = { ...next, size: change.size } as SceneItem
         }
       }
       return next
     })
     this.scene.updateItems(this.withConnectors(updated))
+  }
+
+  /** Can this item have an inside color? */
+  private canFillItem(item: SceneItem): boolean {
+    return item.type === 'icon' || canFill(item)
+  }
+
+  /** Set the ends (arrowhead, bar, dot, …) of the selected lines, arrows and flowchart arrows. */
+  setLineHeads(change: { start?: LineHead; end?: LineHead }): void {
+    if (this.busy) return
+    const changed: SceneItem[] = []
+    for (const item of this.selectedItems()) {
+      if (item.type === 'shape' && (item.shape === 'line' || item.shape === 'arrow')) {
+        const cur = shapeHeads(item)
+        changed.push({ ...item, startHead: change.start ?? cur.start, endHead: change.end ?? cur.end })
+      } else if (item.type === 'connector') {
+        changed.push({
+          ...item,
+          startHead: change.start ?? item.startHead ?? 'none',
+          endHead: change.end ?? item.endHead ?? 'triangle',
+        })
+      }
+    }
+    if (changed.length) this.scene.updateItems(changed)
+  }
+
+  /** Snap for a line end near a world point (⌥ held = free). Items in `exclude` are ignored. */
+  private snapAt(wx: number, wy: number, altKey: boolean, exclude?: ReadonlySet<string>): SnapResult | null {
+    if (altKey) return null
+    return snapPoint(this.scene.getItems(), [wx, wy], SNAP_PX / this.camera.zoom, exclude)
+  }
+
+  private singleSelectedLine(): ShapeItem | null {
+    if (this.selected.size !== 1) return null
+    const [item] = this.selectedItems()
+    return item?.type === 'shape' && (item.shape === 'line' || item.shape === 'arrow') ? item : null
+  }
+
+  /** The end of the single selected line/arrow under a screen point. */
+  private lineEndAt(sx: number, sy: number): 'start' | 'end' | null {
+    const line = this.singleSelectedLine()
+    if (!line) return null
+    const ends: ['start' | 'end', number, number][] = [
+      ['start', line.x1, line.y1],
+      ['end', line.x2, line.y2],
+    ]
+    for (const [which, x, y] of ends) {
+      const [px, py] = worldToScreen(this.camera, x, y)
+      if (Math.hypot(px - sx, py - sy) <= DOT_HIT_PX) return which
+    }
+    return null
+  }
+
+  /** The line being reshaped, with the dragged end at its (snapped) position. */
+  private draggedLine(): ShapeItem | null {
+    const d = this.lineDrag
+    if (!d) return null
+    return d.which === 'start' ? { ...d.item, x1: d.end[0], y1: d.end[1] } : { ...d.item, x2: d.end[0], y2: d.end[1] }
+  }
+
+  /** The icon being placed (click = default size, drag = sized square), or null for a stray drag. */
+  private placingIcon(): IconItem | null {
+    const d = this.iconDrag
+    if (!d) return null
+    const { color, size } = this.hooks.getBrush()
+    const [ax, ay] = d.start
+    const [bx, by] = d.end
+    const dragged = Math.hypot(bx - ax, by - ay) * this.camera.zoom > 10
+    const side = dragged ? Math.max(Math.abs(bx - ax), Math.abs(by - ay)) : DEFAULT_ICON_SIZE
+    const x = dragged ? (bx >= ax ? ax : ax - side) : ax - side / 2
+    const y = dragged ? (by >= ay ? ay : ay - side) : ay - side / 2
+    return { id: newId(), type: 'icon', icon: d.icon, color, size, x, y, width: side, height: side }
   }
 
   /**
@@ -898,6 +999,8 @@ export class Engine {
       this.editing !== null ||
       this.selecting !== null ||
       this.flow !== null ||
+      this.lineDrag !== null ||
+      this.iconDrag !== null ||
       this.balls.holding ||
       this.cannonGame.isAiming
     )
@@ -906,7 +1009,7 @@ export class Engine {
   private onPointerDown = (e: PointerEvent) => {
     this.finishReveal()
     this.drop.finish()
-    if (this.draft || this.erasing || this.selecting || this.panning || this.flow) return
+    if (this.draft || this.erasing || this.selecting || this.panning || this.flow || this.lineDrag || this.iconDrag) return
     const [sx, sy] = this.local(e)
 
     if (e.button === 1 || (e.button === 0 && this.spaceDown)) {
@@ -962,7 +1065,24 @@ export class Engine {
     }
 
     if (this.tool === 'select') {
+      const which = this.lineEndAt(sx, sy)
+      const line = this.singleSelectedLine()
+      if (which && line) {
+        e.preventDefault()
+        this.canvas.setPointerCapture(e.pointerId)
+        this.lineDrag = { pointerId: e.pointerId, item: line, which, end: which === 'start' ? [line.x1, line.y1] : [line.x2, line.y2] }
+        this.committedDirty = true
+        this.requestRender()
+        return
+      }
       this.beginSelectGesture(e, sx, sy, wx, wy)
+      return
+    }
+
+    if (this.tool === 'icon') {
+      this.canvas.setPointerCapture(e.pointerId)
+      this.iconDrag = { pointerId: e.pointerId, start: [wx, wy], end: [wx, wy], icon: this.hooks.getIconKind?.() ?? 'user' }
+      this.requestRender()
       return
     }
 
@@ -1005,10 +1125,15 @@ export class Engine {
 
     const id = newId()
     if (isShapeTool(this.tool)) {
+      // Lines and arrows start exactly on a nearby box, line end or edge (⌥ = free).
+      const lineTool = this.tool === 'line' || this.tool === 'arrow'
+      const snap = lineTool ? this.snapAt(wx, wy, e.altKey) : null
+      const [x1, y1] = snap?.point ?? [wx, wy]
+      this.snapHint = null
       this.draft = {
         pointerId: e.pointerId,
         startTime: e.timeStamp,
-        item: { id, type: 'shape', shape: this.tool, color, size, x1: wx, y1: wy, x2: wx, y2: wy },
+        item: { id, type: 'shape', shape: this.tool, color, size, x1, y1, x2: x1, y2: y1 },
       }
     } else {
       this.draft = {
@@ -1032,6 +1157,21 @@ export class Engine {
     }
     if (this.selecting && e.pointerId === this.selecting.pointerId) {
       this.updateSelectGesture(e)
+      return
+    }
+    if (this.lineDrag && e.pointerId === this.lineDrag.pointerId) {
+      const d = this.lineDrag
+      const [wx, wy] = screenToWorld(this.camera, ...this.local(e))
+      const [fx, fy] = d.which === 'start' ? [d.item.x2, d.item.y2] : [d.item.x1, d.item.y1]
+      const snap = e.shiftKey ? null : this.snapAt(wx, wy, e.altKey, new Set([d.item.id]))
+      this.snapHint = snap
+      d.end = snap?.point ?? (e.shiftKey ? constrainShapeEnd('line', fx, fy, wx, wy) : [wx, wy])
+      this.requestRender()
+      return
+    }
+    if (this.iconDrag && e.pointerId === this.iconDrag.pointerId) {
+      this.iconDrag.end = screenToWorld(this.camera, ...this.local(e))
+      this.requestRender()
       return
     }
     if (this.tool === 'cannon' && this.cannonGame.pointerMove(e.pointerId, ...this.local(e))) return
@@ -1067,6 +1207,15 @@ export class Engine {
       this.requestRender()
       return
     }
+    // Line / arrow tool: preview where the first point would snap.
+    if ((this.tool === 'line' || this.tool === 'arrow') && !this.busy && !this.panning && !this.spaceDown) {
+      const [wx, wy] = screenToWorld(this.camera, ...this.hover)
+      const hint = this.snapAt(wx, wy, e.altKey)
+      if (hint?.point[0] !== this.snapHint?.point[0] || hint?.point[1] !== this.snapHint?.point[1]) {
+        this.snapHint = hint
+        this.requestRender()
+      }
+    }
     // Show connection dots on the box under / near the pointer.
     if ((this.tool === 'select' || this.tool === 'node') && !this.busy && !this.panning && !this.spaceDown) {
       const [wx, wy] = screenToWorld(this.camera, ...this.hover)
@@ -1096,7 +1245,10 @@ export class Engine {
       const { item, startTime } = this.draft
       if (item.type === 'shape') {
         const [wx, wy] = screenToWorld(this.camera, ...this.local(e))
-        ;[item.x2, item.y2] = e.shiftKey ? constrainShapeEnd(item.shape, item.x1, item.y1, wx, wy) : [wx, wy]
+        const lineTool = item.shape === 'line' || item.shape === 'arrow'
+        const snap = lineTool && !e.shiftKey ? this.snapAt(wx, wy, e.altKey, new Set([item.id])) : null
+        this.snapHint = snap
+        ;[item.x2, item.y2] = snap?.point ?? (e.shiftKey ? constrainShapeEnd(item.shape, item.x1, item.y1, wx, wy) : [wx, wy])
       } else {
         // Coalesced events recover the full-rate samples the browser batched into this frame.
         for (const ev of this.samples(e)) {
@@ -1120,6 +1272,7 @@ export class Engine {
 
   private onPointerLeave = () => {
     this.hover = null
+    this.snapHint = null
     this.hoverNodeId = null
     this.requestRender()
   }
@@ -1147,6 +1300,30 @@ export class Engine {
       this.endSelectGesture()
       return
     }
+    if (this.lineDrag && e.pointerId === this.lineDrag.pointerId) {
+      const next = this.draggedLine()
+      const moved = this.lineDrag.which === 'start' ? [this.lineDrag.item.x1, this.lineDrag.item.y1] : [this.lineDrag.item.x2, this.lineDrag.item.y2]
+      const changed = next && Math.hypot(this.lineDrag.end[0] - moved[0], this.lineDrag.end[1] - moved[1]) > 1e-6
+      this.lineDrag = null
+      this.snapHint = null
+      if (next && changed) this.scene.updateItems([next])
+      this.committedDirty = true
+      this.requestRender()
+      return
+    }
+    if (this.iconDrag && e.pointerId === this.iconDrag.pointerId) {
+      const icon = this.placingIcon()
+      this.iconDrag = null
+      if (icon) {
+        this.scene.addItem(icon)
+        this.tool = 'select'
+        this.hooks.onRequestTool('select')
+        this.setSelection([icon.id])
+        this.updateCursor()
+      }
+      this.requestRender()
+      return
+    }
     if (this.flow && e.pointerId === this.flow.pointerId) {
       this.endFlowGesture()
       return
@@ -1156,6 +1333,7 @@ export class Engine {
     if (this.draft && e.pointerId === this.draft.pointerId) {
       const { item } = this.draft
       this.draft = null
+      this.snapHint = null
       if (item.type === 'shape') {
         const extentPx = Math.hypot(item.x2 - item.x1, item.y2 - item.y1) * this.camera.zoom
         if (extentPx >= MIN_SHAPE_PX) this.scene.addItem(item)
@@ -1218,7 +1396,7 @@ export class Engine {
 
   /** The resize handle under a screen point, with the world corner it drags and the fixed opposite corner. */
   private handleAt(sx: number, sy: number): { corner: Corner; drag: [number, number]; anchor: [number, number] } | null {
-    if (this.onlyConnectorsSelected()) return null // arrows are reshaped by their ends, not resized
+    if (this.onlyConnectorsSelected() || this.singleSelectedLine()) return null // arrows and lines are reshaped by their ends, not resized
     const b = this.selectionBounds()
     const r = this.selectionScreenRect()
     if (!b || !r) return null
@@ -1238,7 +1416,7 @@ export class Engine {
   }
 
   private hoverCursor(sx: number, sy: number): string {
-    if (this.endpointAt(sx, sy)) return 'grab'
+    if (this.endpointAt(sx, sy) || this.lineEndAt(sx, sy)) return 'grab'
     if (this.dotAt(sx, sy)) return 'crosshair'
     const h = this.handleAt(sx, sy)
     if (h) return h.corner === 'nw' || h.corner === 'se' ? 'nwse-resize' : 'nesw-resize'
@@ -1262,7 +1440,7 @@ export class Engine {
         corner: handle.drag,
         items,
         m: IDENTITY,
-        forceUniform: items.some((i) => i.type === 'text' || i.type === 'image'),
+        forceUniform: items.some((i) => i.type === 'text' || i.type === 'image' || i.type === 'icon'),
       }
       this.committedDirty = true
       this.requestRender()
@@ -1771,6 +1949,7 @@ export class Engine {
       if (transform) for (const i of transform.items) hidden.add(i.id)
       if (preview) for (const id of preview.ids) hidden.add(id)
       if (this.flow?.kind === 'reconnect') hidden.add(this.flow.connId)
+      if (this.lineDrag) hidden.add(this.lineDrag.item.id)
       if (this.reveal) hidden.add(this.reveal.item.id) // drawn progressively on top instead
       for (const id of this.drop.hiddenIds()) hidden.add(id)
       this.renderer.renderCommitted(this.scene.getItems(), this.camera, {
@@ -1800,13 +1979,18 @@ export class Engine {
       }
     }
     const single = this.singleSelectedConnector()
+    const line = this.singleSelectedLine()
+    const dragged = this.draggedLine()
+    const handleLine = dragged ?? line
     const endpointHandles =
       single && !this.busy && single.points.length >= 2
         ? [single.points[0], single.points[single.points.length - 1]].map((p) => worldToScreen(this.camera, ...p))
-        : null
+        : handleLine && !this.editing && (!this.busy || dragged)
+          ? [worldToScreen(this.camera, handleLine.x1, handleLine.y1), worldToScreen(this.camera, handleLine.x2, handleLine.y2)]
+          : null
     const showEraser = this.tool === 'eraser' && this.hover && !this.panning && !this.spaceDown
     const selRect =
-      this.selected.size > 0 && !this.editing && !single ? this.selectionScreenRect(transform?.m) : null
+      this.selected.size > 0 && !this.editing && !single && !line ? this.selectionScreenRect(transform?.m) : null
     let marquee: Rect | null = null
     if (g?.kind === 'marquee') {
       const [ax, ay] = worldToScreen(this.camera, ...g.start)
@@ -1816,7 +2000,15 @@ export class Engine {
     this.renderer.composite(this.camera, {
       draft: this.draft?.item ?? null,
       moving: transform ? { items: transform.items.filter((i) => i.type !== 'connector'), m: transform.m } : null,
-      extras: [...(preview?.extras ?? []), ...this.flowDraft(), ...(falling?.followers ?? [])],
+      extras: [
+        ...(preview?.extras ?? []),
+        ...this.flowDraft(),
+        ...(falling?.followers ?? []),
+        ...(dragged ? [dragged] : []),
+        ...(this.iconDrag ? [this.placingIcon()!] : []),
+      ],
+      snap: this.snapHint ? worldToScreen(this.camera, ...this.snapHint.point) : null,
+      snapKey: this.snapHint?.kind === 'key',
       dropping: falling?.dropping ?? null,
       connectionDots,
       highlight,
@@ -1850,7 +2042,23 @@ export class Engine {
       selectedCurve: this.selectedCurve(),
       selectionHasNodes: this.selectedItems().some((i) => i.type === 'node'),
       selectionHasConnectors: this.selectedItems().some((i) => i.type === 'connector'),
+      selectionFillable: this.selectedItems().some((i) => this.canFillItem(i)),
+      selectionHeads: this.selectionHeads(),
     })
+  }
+
+  private selectionHeads(): { start: LineHead | null; end: LineHead | null } | null {
+    let start: LineHead | null | undefined
+    let end: LineHead | null | undefined
+    for (const item of this.selectedItems()) {
+      let h: { start: LineHead; end: LineHead } | null = null
+      if (item.type === 'shape') h = item.shape === 'line' || item.shape === 'arrow' ? shapeHeads(item) : null
+      else if (item.type === 'connector') h = { start: item.startHead ?? 'none', end: item.endHead ?? 'triangle' }
+      if (!h) continue
+      start = start === undefined ? h.start : start === h.start ? start : null
+      end = end === undefined ? h.end : end === h.end ? end : null
+    }
+    return start === undefined ? null : { start: start ?? null, end: end ?? null }
   }
 
   private selectedCurve(): CurveItem | null {

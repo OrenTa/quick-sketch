@@ -4,6 +4,7 @@ import type { Engine } from '../engine/Engine'
 import { canvasToBlob, renderToCanvas } from '../engine/export'
 import { ensureImagesLoaded, imageRegistry } from '../engine/images'
 import type { SceneItem } from '../engine/types'
+import type { OpenedSketch } from './sketchFile'
 import {
   FORMAT_VERSION,
   collectUnusedAssets,
@@ -14,6 +15,7 @@ import {
   loadSketch,
   nextUntitledName,
   renameSketch,
+  saveAsset,
   saveSketch,
   saveThumbnail,
   type SketchDoc,
@@ -194,6 +196,26 @@ export class SketchManager {
       createdAt: now,
       updatedAt: now,
       items: [],
+    }
+    await saveSketch(doc, null)
+    this.apply(doc)
+    await this.refreshList()
+    this.state.setGalleryOpen(false)
+  }
+
+  /** Open a sketch from a file as a new sketch in the gallery (its pictures are stored first). */
+  async importSketch(opened: OpenedSketch): Promise<void> {
+    for (const asset of opened.assets) await saveAsset(asset)
+    await this.leaveCurrent()
+    const now = Date.now()
+    const doc: SketchDoc = {
+      id: newId(),
+      name: opened.name,
+      version: FORMAT_VERSION,
+      createdAt: now,
+      updatedAt: now,
+      items: opened.items,
+      camera: opened.camera,
     }
     await saveSketch(doc, null)
     this.apply(doc)

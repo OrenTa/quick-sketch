@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { EngineState } from './engine/Engine'
-import type { NodeShape, Tool } from './engine/types'
+import type { IconKind, NodeShape, Tool } from './engine/types'
 
 export const BRUSH_SIZES = [
   { label: 'Small', value: 4 },
@@ -17,6 +17,18 @@ export const PALETTE = [
   { name: 'Violet', value: '#7048e8' },
   { name: 'Pink', value: '#e64980' },
   { name: 'Gray', value: '#868e96' },
+] as const
+
+/** Soft inside colors for boxes, shapes and icons (readable with dark text/lines). */
+export const FILL_PALETTE = [
+  { name: 'Rose', value: '#ffe3e3' },
+  { name: 'Peach', value: '#ffd8a8' },
+  { name: 'Lemon', value: '#fff3bf' },
+  { name: 'Mint', value: '#d3f9d8' },
+  { name: 'Sky', value: '#d0ebff' },
+  { name: 'Lavender', value: '#e5dbff' },
+  { name: 'Pink', value: '#fcc2d7' },
+  { name: 'Silver', value: '#e9ecef' },
 ] as const
 
 const PENCIL_SOUND_KEY = 'quick-sketch:pencil-sound'
@@ -60,6 +72,9 @@ interface AppState extends EngineState {
   tool: Tool
   color: string
   size: number
+  /** Icon placed by the Icon tool. */
+  iconKind: IconKind
+  setIconKind(kind: IconKind): void
   /** Shape for new flowchart boxes. */
   nodeShape: NodeShape
   setNodeShape(shape: NodeShape): void
@@ -98,6 +113,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   selectedCurve: null,
   selectionHasNodes: false,
   selectionHasConnectors: false,
+  selectionFillable: false,
+  selectionHeads: null,
+  iconKind: 'user',
+  setIconKind: (iconKind) => set({ iconKind }),
   nodeShape: 'process',
   setNodeShape: (nodeShape) => set({ nodeShape }),
   connectorRouting: 'elbow',

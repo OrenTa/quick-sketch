@@ -1,7 +1,8 @@
 import type { JSX } from 'react'
 import type { AlignEdge } from '../engine/align'
 import type { Engine } from '../engine/Engine'
-import { useAppStore } from '../store'
+import { FILL_PALETTE, useAppStore } from '../store'
+import { HeadPicker } from './HeadPicker'
 import { NODE_SHAPES } from './FlowMenu'
 import {
   AlignBottomIcon,
@@ -28,6 +29,8 @@ const ALIGN: { edge: AlignEdge; label: string; keys: string; icon: () => JSX.Ele
 export function SelectionBar({ engine, count }: { engine: Engine; count: number }) {
   const hasNodes = useAppStore((s) => s.selectionHasNodes)
   const hasConnectors = useAppStore((s) => s.selectionHasConnectors)
+  const fillable = useAppStore((s) => s.selectionFillable)
+  const heads = useAppStore((s) => s.selectionHeads)
   return (
     <div className="bar selection-bar" onPointerDown={keepCanvasFocus}>
       <span className="selection-count">{count === 1 ? '1 item' : `${count} items`}</span>
@@ -50,6 +53,31 @@ export function SelectionBar({ engine, count }: { engine: Engine; count: number 
           <button title="Straight arrows" onClick={() => engine.setConnectorRouting('straight')}>
             <StraightIcon />
           </button>
+          <div className="sep" />
+        </>
+      )}
+      {heads && (
+        <>
+          <HeadPicker which="start" value={heads.start} onPick={(start) => engine.setLineHeads({ start })} />
+          <HeadPicker which="end" value={heads.end} onPick={(end) => engine.setLineHeads({ end })} />
+          <div className="sep" />
+        </>
+      )}
+      {fillable && (
+        <>
+          <span className="selection-count">Fill</span>
+          <button className="swatch fill-none" title="No fill" onClick={() => engine.applyStyle({ fill: null })}>
+            <span />
+          </button>
+          {FILL_PALETTE.map((p) => (
+            <button key={p.value} className="swatch" title={`Fill: ${p.name}`} onClick={() => engine.applyStyle({ fill: p.value })}>
+              <span style={{ background: p.value }} />
+            </button>
+          ))}
+          <label className="swatch custom" title="Custom fill color">
+            <span />
+            <input type="color" defaultValue="#d0ebff" onChange={(e) => engine.applyStyle({ fill: e.target.value })} />
+          </label>
           <div className="sep" />
         </>
       )}

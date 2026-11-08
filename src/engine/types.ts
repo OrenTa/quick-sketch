@@ -18,6 +18,9 @@ export interface StrokeItem extends ItemBase {
 
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse'
 
+/** What decorates one end of a line, arrow or connector. */
+export type LineHead = 'none' | 'arrow' | 'triangle' | 'bar' | 'dot'
+
 /** Geometric shape defined by a drag from (x1, y1) to (x2, y2). Outline, optionally filled. */
 export interface ShapeItem extends ItemBase {
   type: 'shape'
@@ -30,6 +33,9 @@ export interface ShapeItem extends ItemBase {
   y2: number
   /** Fill color inside the closed outline (paint bucket); absent = not filled. */
   fill?: string
+  /** Line/arrow ends. Absent = the classic look: nothing at the start, an open arrowhead at the end of an 'arrow'. */
+  startHead?: LineHead
+  endHead?: LineHead
 }
 
 /** Multi-line text anchored at its top-left corner. Width/height are measured on commit. */
@@ -115,14 +121,60 @@ export interface ConnectorItem extends ItemBase {
   labelWidth: number
   labelHeight: number
   size: number
+  /** Absent = nothing at the start, a filled triangle at the end. */
+  startHead?: LineHead
+  endHead?: LineHead
 }
 
-export type SceneItem = StrokeItem | ShapeItem | TextItem | CurveItem | ImageItem | NodeItem | ConnectorItem
+export type IconKind =
+  | 'user'
+  | 'users'
+  | 'enterprise'
+  | 'server'
+  | 'database'
+  | 'cloud'
+  | 'backend'
+  | 'browser'
+  | 'mobile'
+  | 'laptop'
+  | 'gear'
+  | 'lock'
+  | 'globe'
+  | 'mail'
+  | 'file'
+  | 'api'
+  | 'shield'
+  | 'key'
+  | 'queue'
+  | 'cart'
+
+/** A simple line icon (user, server, …) drawn in `color` inside its box. `fill` tints the inside of the picture's solid parts. */
+export interface IconItem extends ItemBase {
+  type: 'icon'
+  icon: IconKind
+  x: number
+  y: number
+  width: number
+  height: number
+  /** Line width on the 24-unit icon grid scaled to the box: brush size S/M/L → thin/normal/bold. */
+  size: number
+  fill?: string
+}
+
+export type SceneItem =
+  | StrokeItem
+  | ShapeItem
+  | TextItem
+  | CurveItem
+  | ImageItem
+  | NodeItem
+  | ConnectorItem
+  | IconItem
 
 /** Items that can carry a `fill` color (whether this one is actually closed is up to fill.ts). */
-export type FillableItem = StrokeItem | ShapeItem | CurveItem | NodeItem
+export type FillableItem = StrokeItem | ShapeItem | CurveItem | NodeItem | IconItem
 
-export type Tool = 'select' | 'pen' | ShapeKind | 'text' | 'node' | 'ball' | 'cannon' | 'eraser' | 'fill'
+export type Tool = 'select' | 'pen' | ShapeKind | 'text' | 'node' | 'icon' | 'ball' | 'cannon' | 'eraser' | 'fill'
 
 export const SHAPE_KINDS: readonly ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse']
 

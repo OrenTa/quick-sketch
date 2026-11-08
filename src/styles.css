@@ -663,3 +663,56 @@ textarea {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---- icon picker, line-end picker, fill swatches ---- */
+.menu.icon-menu {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: 340px;
+}
+.menu .curve-tile.active {
+  border-color: var(--active-fg) !important;
+  background: var(--active-bg);
+  color: var(--active-fg);
+}
+.bar .head-btn {
+  gap: 4px;
+  padding: 0 6px;
+}
+.bar .head-btn small {
+  font-size: 11px;
+  color: rgba(0, 0, 0, 0.5);
+}
+.head-mixed {
+  width: 18px;
+  text-align: center;
+}
+.menu.head-menu {
+  min-width: 140px;
+  right: auto;
+  left: 0;
+}
+.menu.head-menu button {
+  justify-content: flex-start !important;
+  gap: 10px;
+}
+.menu.head-menu button.active {
+  background: var(--active-bg);
+  color: var(--active-fg);
+}
+.bar .swatch.fill-none span {
+  background:
+    linear-gradient(135deg, transparent 45%, #e03131 45%, #e03131 55%, transparent 55%),
+    #fff;
+}
+
+.menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}
+.gallery header .open-file-btn {
+  margin-left: auto;
+  margin-right: 8px;
+}

@@ -5,6 +5,14 @@ import { downloadImage, renderToCanvas, type ImageFormat } from './engine/export
 import { allImagesReady, ensureImagesLoaded, imageRegistry, prepareImage } from './engine/images'
 import { isTypingTarget } from './engine/keys'
 import { saveAsset } from './storage/db'
+import {
+  FILE_EXT,
+  SketchFileError,
+  buildSketchFile,
+  parseSketchFile,
+  serializeSketchFile,
+  sketchFileName,
+} from './storage/sketchFile'
 import type { Rect } from './engine/types'
 import { BounceSound } from './audio/bounce'
 import { BoomSound } from './audio/boom'
@@ -22,6 +30,7 @@ import { BallBar } from './ui/BallBar'
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const [engine, setEngine] = useState<Engine | null>(null)
   const [manager, setManager] = useState<SketchManager | null>(null)
   const galleryOpen = useSketchStore((s) => s.galleryOpen)
@@ -54,6 +63,7 @@ export function App() {
         const { nodeShape, connectorRouting } = useAppStore.getState()
         return { shape: nodeShape, routing: connectorRouting }
       },
+      getIconKind: () => useAppStore.getState().iconKind,
       getBallBounce: () => useAppStore.getState().ballBounce,
       onDocumentChange: (kind) => mgr?.markDirty(kind),
       revealSound: pencil,
@@ -114,6 +124,43 @@ export function App() {
     },
     [engine],
   )
+
+  /** Save the whole sketch (drawing, view, pictures) to a file that can be opened again later. */
+  const saveSketchFile = useCallback(async () => {
+    if (!engine) return
+    try {
+      const name = useSketchStore.getState().current?.name ?? 'sketch'
+      const file = await buildSketchFile(name, engine.scene.getItems(), engine.getCamera())
+      const blob = new Blob([serializeSketchFile(file)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = sketchFileName(name)
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setToast(`Saved ${sketchFileName(name)}`)
+    } catch (err) {
+      console.error('Could not save sketch file', err)
+      setToast('Could not save the sketch file')
+    }
+  }, [engine])
+
+  /** Open a sketch file as a new sketch. */
+  const openSketchFile = useCallback(
+    async (file: File) => {
+      if (!manager) return
+      try {
+        const opened = parseSketchFile(await file.text())
+        await manager.importSketch(opened)
+        setToast(opened.skipped ? `Opened "${opened.name}" — ${opened.skipped} damaged item(s) skipped` : `Opened "${opened.name}"`)
+      } catch (err) {
+        setToast(err instanceof SketchFileError ? err.message : 'Could not open that file')
+      }
+    },
+    [manager],
+  )
+
+  const pickSketchFile = useCallback(() => fileInputRef.current?.click(), [])
 
   const reportCopy = useCallback((result: CopyResult, what: string) => {
     const messages: Record<CopyResult, string> = {
@@ -211,6 +258,11 @@ export function App() {
       setDragging(false)
       if (useSketchStore.getState().galleryOpen) return
       const files = [...(e.dataTransfer?.files ?? [])]
+      const sketch = files.find((f) => f.name.toLowerCase().endsWith(`.${FILE_EXT}`))
+      if (sketch) {
+        void openSketchFile(sketch)
+        return
+      }
       if (files.length) void importImages(files, [e.clientX, e.clientY])
     }
     window.addEventListener('paste', onPaste)
@@ -225,7 +277,7 @@ export function App() {
       window.removeEventListener('dragover', onDragOver)
       window.removeEventListener('drop', onDrop)
     }
-  }, [importImages])
+  }, [importImages, openSketchFile])
 
   /** ⇧C / toolbar: drag a rectangle; exactly that area is copied (white background). */
   const copyArea = useCallback(() => {
@@ -252,6 +304,16 @@ export function App() {
       const mod = e.metaKey || e.ctrlKey
       const s = useAppStore.getState()
 
+      if (mod && e.shiftKey && e.code === 'KeyO') {
+        e.preventDefault()
+        pickSketchFile()
+        return
+      }
+      if (mod && e.altKey && e.code === 'KeyS') {
+        e.preventDefault()
+        void saveSketchFile()
+        return
+      }
       if (mod && e.key.toLowerCase() === 'o') {
         e.preventDefault()
         const g = useSketchStore.getState()
@@ -295,7 +357,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [exportImage, engine, copyImage, copyArea])
+  }, [exportImage, engine, copyImage, copyArea, pickSketchFile, saveSketchFile])
 
   return (
     <>
@@ -309,6 +371,8 @@ export function App() {
         onStyle={(change) => engine?.applyStyle(change)}
         onCopy={copyImage}
         onCopyArea={copyArea}
+        onSaveFile={saveSketchFile}
+        onOpenFile={pickSketchFile}
         capturing={capturing}
         onDrop={() => engine?.dropItems()}
         onAddCurve={(family, params, rainbow, label) => {
@@ -319,7 +383,7 @@ export function App() {
       {engine && selectionCount > 0 && tool === 'select' && !galleryOpen && !textEdit && (
         <SelectionBar engine={engine} count={selectionCount} />
       )}
-      {dragging && <div className="drop-hint">Drop image to add it</div>}
+      {dragging && <div className="drop-hint">Drop an image to add it, or a sketch file to open it</div>}
       {engine && selectedCurve && tool === 'select' && !galleryOpen && (
         <CurvePanel engine={engine} curve={selectedCurve} />
       )}
@@ -355,7 +419,18 @@ export function App() {
         </button>
       </div>
       <SketchBar manager={manager} />
-      {galleryOpen && manager && <Gallery manager={manager} />}
+      {galleryOpen && manager && <Gallery manager={manager} onOpenFile={pickSketchFile} />}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={`.${FILE_EXT},application/json`}
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = '' // allow opening the same file again
+          if (file) void openSketchFile(file)
+        }}
+      />
       {toast && <div className="toast">{toast}</div>}
     </>
   )

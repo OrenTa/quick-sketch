@@ -59,6 +59,7 @@ export function transformItem<T extends SceneItem>(item: T, m: Affine): T {
       }
     }
     case 'node':
+    case 'icon':
     case 'image': {
       const [x1, y1] = applyAffine(m, item.x, item.y)
       const [x2, y2] = applyAffine(m, item.x + item.width, item.y + item.height)

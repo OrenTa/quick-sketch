@@ -288,3 +288,43 @@ export const AlignBottomIcon = () => (
     <rect x="14" y="9" width="4" height="7" rx="1" />
   </Icon>
 )
+
+/** Preview of a line end: a line with the head at its right end (`flip` mirrors it for "start"). */
+export function HeadIcon({ kind, flip }: { kind: import('../engine/types').LineHead; flip?: boolean }) {
+  return (
+    <Icon style={flip ? { transform: 'scaleX(-1)' } : undefined}>
+      {kind === 'triangle' ? (
+        <>
+          <path d="M3 12h12" />
+          <path d="M21 12l-6-4.5v9z" fill="currentColor" />
+        </>
+      ) : kind === 'dot' ? (
+        <>
+          <path d="M3 12h14" />
+          <circle cx="19" cy="12" r="3" fill="currentColor" />
+        </>
+      ) : (
+        <>
+          <path d="M3 12h18" />
+          {kind === 'arrow' && <path d="M15.5 6.5 21 12l-5.5 5.5" />}
+          {kind === 'bar' && <path d="M21 6v12" />}
+        </>
+      )}
+    </Icon>
+  )
+}
+
+/** The Icon tool's toolbar glyph: a little person in a frame. */
+export const IconToolIcon = () => (
+  <Icon>
+    <rect x="3" y="3" width="18" height="18" rx="3" />
+    <circle cx="12" cy="10" r="2.6" />
+    <path d="M7 18c.8-2.4 2.6-3.6 5-3.6s4.2 1.2 5 3.6" />
+  </Icon>
+)
+
+export const OpenFileIcon = () => (
+  <Icon>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  </Icon>
+)

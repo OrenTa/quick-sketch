@@ -3,13 +3,14 @@ import type { SketchSummary } from '../storage/db'
 import type { SketchManager } from '../storage/sketches'
 import { useSketchStore } from '../storage/sketches'
 import { EditableName } from './EditableName'
-import { CloseIcon, EditIcon, PlusIcon, TrashIcon } from './icons'
+import { CloseIcon, EditIcon, OpenFileIcon, PlusIcon, TrashIcon } from './icons'
 
 interface Props {
   manager: SketchManager
+  onOpenFile(): void
 }
 
-export function Gallery({ manager }: Props) {
+export function Gallery({ manager, onOpenFile }: Props) {
   const summaries = useSketchStore((s) => s.summaries)
   const currentId = useSketchStore((s) => s.current?.id)
   const close = () => useSketchStore.getState().setGalleryOpen(false)
@@ -25,6 +26,10 @@ export function Gallery({ manager }: Props) {
       <div className="gallery" role="dialog" aria-label="Sketches">
         <header>
           <h2>Sketches</h2>
+          <button className="text-btn open-file-btn" title="Open a sketch file (⌘⇧O)" onClick={onOpenFile}>
+            <OpenFileIcon />
+            <span>Open file…</span>
+          </button>
           <button className="icon-btn" title="Close (Esc)" onClick={close}>
             <CloseIcon />
           </button>

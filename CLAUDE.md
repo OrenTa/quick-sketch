@@ -4,7 +4,7 @@ Local, offline sketching app: infinite canvas for quick sketches with a mouse or
 Runs in the browser (Vite + React + TypeScript, Canvas 2D) and as a macOS desktop app (Tauri v2).
 Product spec: `SPEC.md`. User-facing docs and controls: `README.md`.
 
-_Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working state._
+_Last updated: 2026-11-08. Git tag `working-2026-11-05` marks the earlier fully working state._
 
 ## Working features (all verified in a real browser)
 - **Drawing:** pen (perfect-freehand, pressure simulated from speed), line, arrow, rectangle, ellipse
@@ -44,12 +44,24 @@ _Last updated: 2026-11-05. Git tag `working-2026-11-05` marks this fully working
 - **Gravity (D / toolbar):** visible items (or the selection) fall straight down and stack on exact
   outlines (capsule colliders, hollow shapes), touching items fall as one piece, ground 80 px above the
   view bottom; animated, then committed in one undo step via `withConnectors`. No rotation/tumbling.
+- **Line ends + snapping:** line/arrow tools snap start and end onto key points (box side middles/corners,
+  line ends/middles) or the nearest outline point of boxes, rect/ellipse, icons, lines, connectors (`snap.ts`;
+  ⌥ = free, ⇧ = 45°); blue ring shows the spot. Selecting one line/arrow shows draggable end handles (snap too).
+  Selection bar **Start/End** pickers: none / arrow / triangle / bar / dot (`heads.ts`) for lines, arrows and
+  flowchart connectors (`startHead`/`endHead`; absent = old look: arrow shape → open arrow at end, connector → triangle at end).
+- **Fill color:** selection bar Fill swatches (`StyleChange.fill`, null removes) for boxes, rect/ellipse, icons, closed drawings.
+- **Icons (U):** 20 simple line icons (`IconItem`, SVG path data in `lineIcons.ts`, drawn via Path2D on a 24-grid,
+  uniform scale); click to place / drag to size; resize keeps aspect; fillable. Arrows snap to their box edges but
+  don't "attach" (only Box-tool flowchart boxes have attached connectors).
+- **Sketch files:** `.quicksketch` JSON (`storage/sketchFile.ts`: items + camera + name + pictures as base64, versioned,
+  invalid items skipped on open). Save: Save menu / ⌥⌘S; open: ⌘⇧O / gallery button / drop on window → new sketch
+  (`SketchManager.importSketch`).
 - **Desktop app:** `Quick Sketch.app` (~10 MB, arm64, ad-hoc signed) + `.dmg`.
 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (135: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, storage)
+npm test               # vitest unit tests (154: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}
@@ -69,7 +81,7 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
     `updateItems(..., { coalesceKey })` merges a continuous gesture (slider drag) into one undo step.
     `{ joinPrevious }` folds an update into the previous step (a `group` command) — used for
     "explosion + things falling".
-  - `types.ts` — items: `stroke`, `shape`, `text`, `curve`, `image`, `node` (flowchart box), `connector`. **Items are immutable**: updates replace
+  - `types.ts` — items: `stroke`, `shape`, `text`, `curve`, `image`, `node` (flowchart box), `connector`, `icon`. **Items are immutable**: updates replace
     the object, so the renderer caches geometry in a `WeakMap` keyed by item.
   - `renderer.ts` — two layers: offscreen committed layer (redrawn only on scene/camera change) +
     visible canvas (blit + in-progress draft, move preview, selection, marquee, eraser, reveal).
@@ -80,6 +92,8 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
     `align.ts` (pure align offsets),
     `flow.ts` (pure flowchart logic: side points, elbow routing, re-routing, attach-side choice, word wrap),
     `fill.ts` (paint bucket: fillable interiors as even-odd polygons, inside test, bucket target).
+  - `snap.ts` (pure line-end snapping), `heads.ts` (pure line/arrow end geometry + drawing: `lineWithHeads`),
+    `lineIcons.ts` (icon path data + `drawIcon`).
   - `colors.ts` (paper/ink colors shared by renderer and toy art).
   - `toys/` — the playful, non-document features, each a small class the Engine routes input to and
     asks what to draw. Each talks back only through a host interface (`toys/host.ts`: camera, view,
@@ -92,7 +106,7 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
       (aim, launch, trajectory, swept bomb stepping, cannon fall, planes).
     - `toyArt.ts` (drawings of the ball, cannon, plane, bomb, explosion).
     New toys should follow this pattern instead of adding fields to `Engine.ts`.
-- `src/storage/` — `db.ts` (IndexedDB via `idb`: `sketches` + lightweight `summaries` stores),
+- `src/storage/` — `sketchFile.ts` (save/open `.quicksketch` files), `db.ts` (IndexedDB via `idb`: `sketches` + lightweight `summaries` stores),
   `sketches.ts` (`SketchManager`: debounced autosave, thumbnails, open/new/rename/delete).
 - `src/audio/pencil.ts` — Web Audio pencil synth (band-passed noise + crackle, driven by pen speed);
   `src/audio/bounce.ts` — ball "tock" (pitch-dropping sine + noise click), rate-limited;

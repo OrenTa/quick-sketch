@@ -42,6 +42,9 @@ export interface OverlayOptions {
   connectionDots?: { points: [number, number][]; active: number } | null
   /** Box a new connector would attach to (screen px). */
   highlight?: Rect | null
+  /** Where a line end would snap (screen px); `snapKey` = a special point (corner / side middle / line end). */
+  snap?: [number, number] | null
+  snapKey?: boolean
   /** Draggable ends of a selected connector (screen px). */
   endpointHandles?: [number, number][] | null
   /** A curve "drawing itself": shown up to `progress` (0–1) with a glowing pen tip. */
@@ -182,6 +185,22 @@ export class Renderer {
         ctx.lineWidth = 2
         ctx.strokeStyle = SELECTION_COLOR
         ctx.stroke()
+      }
+    }
+    if (o.snap) {
+      const [x, y] = o.snap
+      ctx.beginPath()
+      ctx.arc(x, y, o.snapKey ? 8 : 6, 0, Math.PI * 2)
+      ctx.fillStyle = o.snapKey ? 'rgba(25, 113, 194, 0.18)' : 'rgba(25, 113, 194, 0.10)'
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = SELECTION_COLOR
+      ctx.stroke()
+      if (o.snapKey) {
+        ctx.beginPath()
+        ctx.arc(x, y, 2.5, 0, Math.PI * 2)
+        ctx.fillStyle = SELECTION_COLOR
+        ctx.fill()
       }
     }
     if (o.cannonGame) drawCannonOverlay(ctx, o.cannonGame)

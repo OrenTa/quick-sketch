@@ -3,6 +3,7 @@ import type { CurveParams } from '../engine/curves'
 import type { CurveFamily } from '../engine/types'
 import { CurvesMenu } from './CurvesMenu'
 import { FlowMenu } from './FlowMenu'
+import { IconMenu } from './IconMenu'
 import { ExportMenu } from './ExportMenu'
 import type { StyleChange } from '../engine/Engine'
 import type { Tool } from '../engine/types'
@@ -26,6 +27,7 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Ele
 export const TOOL_KEYS: Record<string, Tool> = {
   ...Object.fromEntries(TOOLS.map((t) => [t.key.toLowerCase(), t.tool])),
   f: 'node',
+  u: 'icon',
 }
 
 interface Props {
@@ -34,13 +36,15 @@ interface Props {
   onStyle(change: StyleChange): void
   onCopy(): void | Promise<void>
   onCopyArea(): void
+  onSaveFile(): void
+  onOpenFile(): void
   capturing: boolean
   onAddCurve(family: CurveFamily, params: CurveParams, rainbow: boolean, label: string): void
   /** Gravity: drop everything on screen (or the selection) so it stacks up. */
   onDrop(): void
 }
 
-export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, capturing, onAddCurve, onDrop }: Props) {
+export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onOpenFile, capturing, onAddCurve, onDrop }: Props) {
   const tool = useAppStore((s) => s.tool)
   const color = useAppStore((s) => s.color)
   const size = useAppStore((s) => s.size)
@@ -55,6 +59,7 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, capturing, onAd
         </button>
       ))}
       <FlowMenu />
+      <IconMenu />
       <CurvesMenu onAdd={onAddCurve} />
       <button title="Gravity — drop everything on screen (or the selection) so it stacks up (D)" onClick={onDrop}>
         <DropIcon />
@@ -108,7 +113,7 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, capturing, onAd
       >
         <CopyAreaIcon />
       </button>
-      <ExportMenu onExport={onExport} onCopy={onCopy} />
+      <ExportMenu onExport={onExport} onCopy={onCopy} onSaveFile={onSaveFile} onOpenFile={onOpenFile} />
     </div>
   )
 }

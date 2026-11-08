@@ -1,6 +1,8 @@
 import { curveGeometry, curveLineWidth, rainbowColor, type Pt } from './curves'
 import { flowLineWidth, nodeFontSize, nodeHeightForLines, nodeTextWidth, polylineMidpoint, wrapText } from './flow'
-import { arrowHead, arrowHeadSize } from './geometry'
+import { arrowHeadSize } from './geometry'
+import { connectorHeads, lineWithHeads, shapeHeads, shapeHeadLength, strokeLineParts } from './heads'
+import { drawIcon } from './lineIcons'
 import { fillShape } from './fill'
 import { imageRegistry } from './images'
 import { buildStrokePath } from './strokePath'
@@ -81,20 +83,9 @@ export function buildShapePath(item: ShapeItem): Path2D {
   const { x1, y1, x2, y2 } = item
   switch (item.shape) {
     case 'line':
-      p.moveTo(x1, y1)
-      p.lineTo(x2, y2)
+    case 'arrow':
+      // Drawn directly (line + heads) in drawItem.
       break
-    case 'arrow': {
-      p.moveTo(x1, y1)
-      p.lineTo(x2, y2)
-      const head = arrowHead(item)
-      if (head) {
-        p.moveTo(head[0][0], head[0][1])
-        p.lineTo(x2, y2)
-        p.lineTo(head[1][0], head[1][1])
-      }
-      break
-    }
     case 'rect':
       p.rect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1))
       break
@@ -206,6 +197,7 @@ export function buildItemGeometry(item: SceneItem, complete = true): Geometry {
       return buildNodePath(item)
     case 'text':
     case 'image':
+    case 'icon':
     case 'connector':
       return null
   }
@@ -292,32 +284,9 @@ function drawConnector(ctx: CanvasRenderingContext2D, conn: ConnectorItem, hideL
   const pts = conn.points
   if (pts.length < 2) return
   const lw = flowLineWidth(conn.size)
-  const head = arrowHeadSize(lw)
-  // Stop the line short of the tip so it doesn't poke through the arrowhead.
-  const [ex, ey] = pts[pts.length - 1]
-  const [px, py] = pts[pts.length - 2]
-  const len = Math.hypot(ex - px, ey - py) || 1
-  const ux = (ex - px) / len
-  const uy = (ey - py) / len
-  const shorten = Math.min(head * 0.8, len)
-  ctx.beginPath()
-  ctx.moveTo(pts[0][0], pts[0][1])
-  for (let i = 1; i < pts.length - 1; i++) ctx.lineTo(pts[i][0], pts[i][1])
-  ctx.lineTo(ex - ux * shorten, ey - uy * shorten)
-  ctx.strokeStyle = conn.color
+  const { start, end } = connectorHeads(conn)
   ctx.lineWidth = lw
-  ctx.lineJoin = 'round'
-  ctx.lineCap = 'round'
-  ctx.stroke()
-  // Filled arrowhead pointing along the last segment.
-  const wing = head * 0.45
-  ctx.beginPath()
-  ctx.moveTo(ex, ey)
-  ctx.lineTo(ex - ux * head - uy * wing, ey - uy * head + ux * wing)
-  ctx.lineTo(ex - ux * head + uy * wing, ey - uy * head - ux * wing)
-  ctx.closePath()
-  ctx.fillStyle = conn.color
-  ctx.fill()
+  strokeLineParts(ctx, lineWithHeads(pts, start, end, arrowHeadSize(lw)), conn.color)
 
   if (!conn.label || hideLabel) return
   const [mx, my] = polylineMidpoint(pts)
@@ -361,7 +330,25 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: SceneItem, geom: G
       ctx.lineWidth = item.size
       ctx.lineCap = 'round'
       ctx.lineJoin = 'round'
-      if (geom instanceof Path2D) ctx.stroke(geom)
+      if (item.shape === 'line' || item.shape === 'arrow') {
+        const { start, end } = shapeHeads(item)
+        strokeLineParts(
+          ctx,
+          lineWithHeads(
+            [
+              [item.x1, item.y1],
+              [item.x2, item.y2],
+            ],
+            start,
+            end,
+            shapeHeadLength(item.size),
+          ),
+          item.color,
+        )
+      } else if (geom instanceof Path2D) ctx.stroke(geom)
+      break
+    case 'icon':
+      drawIcon(ctx, item)
       break
     case 'curve':
       drawFill(ctx, item)

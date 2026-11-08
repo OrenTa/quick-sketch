@@ -1,6 +1,7 @@
 import { fillContains } from './fill'
 import { curveGeometry, curveLineWidth } from './curves'
 import { flowLineWidth, polylineMidpoint } from './flow'
+import { lineWithHeads, shapeHeadLength, shapeHeads } from './heads'
 import type { ConnectorItem, CurveItem, Rect, SceneItem, ShapeItem } from './types'
 
 type Vec = [number, number]
@@ -8,31 +9,26 @@ type Segment = [ax: number, ay: number, bx: number, by: number]
 
 const ELLIPSE_SEGMENTS = 64
 
-/** The two outer points of an arrowhead at (x2, y2), or null for a zero-length arrow. */
-export function arrowHead(item: ShapeItem): [Vec, Vec] | null {
-  const dx = item.x2 - item.x1
-  const dy = item.y2 - item.y1
-  const len = Math.hypot(dx, dy)
-  if (len < 1e-6) return null
-  const head = Math.min(Math.max(12, item.size * 3), len * 0.5)
-  const angle = Math.atan2(dy, dx)
-  const spread = Math.PI / 7
-  return [
-    [item.x2 - head * Math.cos(angle - spread), item.y2 - head * Math.sin(angle - spread)],
-    [item.x2 - head * Math.cos(angle + spread), item.y2 - head * Math.sin(angle + spread)],
-  ]
-}
-
 /** The shape's outline as line segments (ellipses approximated by a polygon). */
 export function shapeSegments(item: ShapeItem): Segment[] {
   const { x1, y1, x2, y2 } = item
   switch (item.shape) {
     case 'line':
-      return [[x1, y1, x2, y2]]
     case 'arrow': {
+      const { start, end } = shapeHeads(item)
+      const parts = lineWithHeads(
+        [
+          [x1, y1],
+          [x2, y2],
+        ],
+        start,
+        end,
+        shapeHeadLength(item.size),
+      )
       const segs: Segment[] = [[x1, y1, x2, y2]]
-      const head = arrowHead(item)
-      if (head) segs.push([head[0][0], head[0][1], x2, y2], [head[1][0], head[1][1], x2, y2])
+      for (const poly of [...parts.open, ...parts.filled]) {
+        for (let i = 1; i < poly.length; i++) segs.push([poly[i - 1][0], poly[i - 1][1], poly[i][0], poly[i][1]])
+      }
       return segs
     }
     case 'rect':
@@ -62,7 +58,7 @@ export function shapeSegments(item: ShapeItem): Segment[] {
 
 /** Conservative world-space bounds of an item. */
 export function itemBounds(item: SceneItem): Rect {
-  if (item.type === 'text' || item.type === 'image') {
+  if (item.type === 'text' || item.type === 'image' || item.type === 'icon') {
     return { minX: item.x, minY: item.y, maxX: item.x + item.width, maxY: item.y + item.height }
   }
   if (item.type === 'node') {
@@ -139,7 +135,7 @@ function distToSegmentSq(px: number, py: number, ax: number, ay: number, bx: num
 export function itemHitTest(item: SceneItem, x: number, y: number, r: number): boolean {
   if ('fill' in item && item.fill && fillContains(item, x, y)) return true // a filled shape is solid
   if (item.type === 'connector') return connectorHitTest(item, x, y, r)
-  if (item.type === 'text' || item.type === 'image' || item.type === 'node') {
+  if (item.type === 'text' || item.type === 'image' || item.type === 'node' || item.type === 'icon') {
     return x >= item.x - r && x <= item.x + item.width + r && y >= item.y - r && y <= item.y + item.height + r
   }
   if (item.type === 'curve') return curveHitTest(item, x, y, r)

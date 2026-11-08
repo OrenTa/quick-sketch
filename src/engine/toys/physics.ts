@@ -108,6 +108,7 @@ export function itemColliders(item: SceneItem): Segment[] {
       return shapeSegments(item).map(([ax, ay, bx, by]) => ({ ax, ay, bx, by, thick: item.size / 2 }))
     case 'text':
     case 'image':
+    case 'icon':
       return polySegments(rectPoints(item.x, item.y, item.width, item.height), 0, true)
     case 'node': {
       const thick = flowLineWidth(item.size) / 2
