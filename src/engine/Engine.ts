@@ -35,9 +35,11 @@ import { isTypingTarget } from './keys'
 import { shapeHeads } from './heads'
 import { DEFAULT_ICON_SIZE } from './lineIcons'
 import { snapPoint, type SnapResult } from './snap'
+import { snapMove, type GuideLine } from './guides'
 import { HANDLE_SIZE, Renderer } from './renderer'
 import { BallToy } from './toys/balls'
 import { CannonGame } from './toys/cannonGame'
+import { ClearAnimation } from './toys/clearAnimation'
 import { DropAnimation } from './toys/dropAnimation'
 import type { ToyHost } from './toys/host'
 import { Scene } from './scene'
@@ -145,6 +147,9 @@ const FIT_PADDING = 48
 const ERASER_RADIUS_PX = 10
 /** Shapes smaller than this on screen are treated as accidental clicks and dropped. */
 const MIN_SHAPE_PX = 3
+/** How close (screen px) a moving item must get to an alignment before it jumps onto it. */
+const GUIDE_SNAP_PX = 6
+
 /** Click tolerance for selecting thin lines, in CSS px. */
 const SELECT_SLOP_PX = 6
 /** Visual gap between items and the selection outline, in CSS px. */
@@ -191,7 +196,18 @@ type FlowGesture =
   | { kind: 'place'; pointerId: number; start: [number, number]; end: [number, number]; shape: NodeShape }
 
 type SelectGesture =
-  | { kind: 'move'; pointerId: number; start: [number, number]; items: SceneItem[]; m: Affine; clickedId: string | null }
+  | {
+      kind: 'move'
+      pointerId: number
+      start: [number, number]
+      items: SceneItem[]
+      m: Affine
+      clickedId: string | null
+      /** Bounds of the moving items at the start, and of everything nearby they can line up with. */
+      rect: Rect | null
+      targets: Rect[]
+      guides: GuideLine[]
+    }
   | {
       kind: 'resize'
       pointerId: number
@@ -231,6 +247,7 @@ export class Engine {
   // Toys (not part of the document): bouncy balls, gravity, the cannon game.
   private balls: BallToy
   private drop: DropAnimation
+  private clearFx: ClearAnimation
   private cannonGame: CannonGame
   /** Box whose connection dots are showing (pointer is on or near it). */
   private hoverNodeId: string | null = null
@@ -287,6 +304,11 @@ export class Engine {
         this.requestRender()
       },
       thud: (intensity) => hooks.ballSound?.bounce(intensity, 0.55),
+    })
+    this.clearFx = new ClearAnimation({
+      ...host,
+      pop: () => hooks.ballSound?.bounce(0.35, 1.7 + Math.random() * 0.6),
+      boom: () => hooks.cannonSound?.boom(),
     })
     this.cannonGame = new CannonGame({
       ...host,
@@ -529,6 +551,7 @@ export class Engine {
     this.selected = new Set()
     // Toys belong to the moment, not the sketch.
     this.balls.clear()
+    this.clearFx.cancel()
     this.cannonGame.reset()
     this.drop.cancel()
     this.camera = camera ?? { x: this.width / 2, y: this.height / 2, zoom: 1 }
@@ -928,11 +951,15 @@ export class Engine {
   }
 
   undo(): void {
-    if (!this.busy) this.scene.undo()
+    if (this.busy) return
+    this.clearFx.cancel()
+    this.scene.undo()
   }
 
   redo(): void {
-    if (!this.busy) this.scene.redo()
+    if (this.busy) return
+    this.clearFx.cancel()
+    this.scene.redo()
   }
 
   zoomBy(factor: number): void {
@@ -1471,7 +1498,26 @@ export class Engine {
   }
 
   private startMove(pointerId: number, wx: number, wy: number, clickedId: string | null): void {
-    this.selecting = { kind: 'move', pointerId, start: [wx, wy], items: this.selectedItems(), m: IDENTITY, clickedId }
+    const items = this.selectedItems()
+    const movers = items.filter((i) => i.type !== 'connector')
+    const rect = unionRects(movers.map(itemBounds))
+    const ids = new Set(items.map((i) => i.id))
+    // Things on screen (a screenful of margin) that the moving items can line up with.
+    const v = visibleWorldRect(this.camera, this.width, this.height)
+    const near: Rect = {
+      minX: v.minX - (v.maxX - v.minX) / 2,
+      maxX: v.maxX + (v.maxX - v.minX) / 2,
+      minY: v.minY - (v.maxY - v.minY) / 2,
+      maxY: v.maxY + (v.maxY - v.minY) / 2,
+    }
+    const targets = rect
+      ? this.scene
+          .getItems()
+          .filter((i) => !ids.has(i.id) && i.type !== 'connector')
+          .map(itemBounds)
+          .filter((b) => rectsIntersect(b, near))
+      : []
+    this.selecting = { kind: 'move', pointerId, start: [wx, wy], items, m: IDENTITY, clickedId, rect, targets, guides: [] }
     this.committedDirty = true // hide originals; they're drawn as a moving overlay
     this.requestRender()
   }
@@ -1480,7 +1526,18 @@ export class Engine {
     const g = this.selecting!
     const [wx, wy] = screenToWorld(this.camera, ...this.local(e))
     if (g.kind === 'move') {
-      g.m = translation(wx - g.start[0], wy - g.start[1])
+      let dx = wx - g.start[0]
+      let dy = wy - g.start[1]
+      g.guides = []
+      // Alignment "glue": near another item's edge or center, jump onto it exactly (⌥ = free).
+      if (g.rect && g.targets.length && !e.altKey) {
+        const moved = { minX: g.rect.minX + dx, maxX: g.rect.maxX + dx, minY: g.rect.minY + dy, maxY: g.rect.maxY + dy }
+        const snap = snapMove(moved, g.targets, GUIDE_SNAP_PX / this.camera.zoom)
+        dx += snap.dx
+        dy += snap.dy
+        g.guides = snap.guides
+      }
+      g.m = translation(dx, dy)
     } else if (g.kind === 'resize') {
       const [ax, ay] = g.anchor
       const [cx, cy] = g.corner
@@ -1917,6 +1974,22 @@ export class Engine {
    * Let everything on screen (or just the selection) fall straight down and stack, landing on
    * the ground at the bottom of the view. Animated; one undo step.
    */
+  /**
+   * Clear the whole drawing (one undo step) with a randomly chosen show: the pieces explode,
+   * rain down, dissolve, whirl away, blow off or pop. Returns false if there was nothing to clear.
+   */
+  clearScreen(): boolean {
+    this.finishReveal()
+    this.drop.finish()
+    if (this.busy) return false
+    const items = this.scene.getItems()
+    if (!items.length) return false
+    this.setSelection([])
+    this.scene.removeItems(items.map((i) => i.id))
+    this.clearFx.start(items)
+    return true
+  }
+
   dropItems(): void {
     this.finishReveal()
     this.drop.finish()
@@ -1927,6 +2000,7 @@ export class Engine {
   private renderNow(): void {
     const now = performance.now()
     const falling = this.drop.frame(now)
+    const ghosts = this.clearFx.frame(now)
     this.cannonGame.step(now)
     this.balls.step(now)
     let revealProgress: number | null = null
@@ -2010,11 +2084,13 @@ export class Engine {
       snap: this.snapHint ? worldToScreen(this.camera, ...this.snapHint.point) : null,
       snapKey: this.snapHint?.kind === 'key',
       dropping: falling?.dropping ?? null,
+      ghosts: ghosts,
       connectionDots,
       highlight,
       endpointHandles,
       selection: selRect ? { rect: selRect, handles: g?.kind !== 'marquee' && !this.onlyConnectorsSelected() } : null,
       marquee,
+      guides: g?.kind === 'move' ? this.guideSegments(g.guides) : null,
       eraser: showEraser && !this.capture ? { x: this.hover![0], y: this.hover![1], r: ERASER_RADIUS_PX } : null,
       capture: this.capture ? { rect: this.captureScreenRect() } : null,
       reveal: revealProgress !== null ? { item: this.reveal!.item, progress: revealProgress } : null,
@@ -2022,7 +2098,17 @@ export class Engine {
       cannonGame: this.cannonGame.overlay(now),
     })
     // Keep animating while anything moves.
-    if (revealProgress !== null || this.drop.active || this.balls.animating || this.cannonGame.animating) this.requestRender()
+    if (revealProgress !== null || this.drop.active || this.clearFx.active || this.balls.animating || this.cannonGame.animating) this.requestRender()
+  }
+
+  /** Alignment guides as screen-space segments, a little longer than the items they connect. */
+  private guideSegments(guides: readonly GuideLine[]): [number, number, number, number][] {
+    const pad = 12 / this.camera.zoom
+    return guides.map((gl) =>
+      gl.axis === 'x'
+        ? [...worldToScreen(this.camera, gl.pos, gl.from - pad), ...worldToScreen(this.camera, gl.pos, gl.to + pad)]
+        : [...worldToScreen(this.camera, gl.from - pad, gl.pos), ...worldToScreen(this.camera, gl.to + pad, gl.pos)],
+    ) as [number, number, number, number][]
   }
 
   private captureScreenRect(): Rect | null {

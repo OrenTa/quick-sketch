@@ -7,7 +7,7 @@ import { IconMenu } from './IconMenu'
 import { ExportMenu } from './ExportMenu'
 import type { StyleChange } from '../engine/Engine'
 import type { Tool } from '../engine/types'
-import { ArrowIcon, BallIcon, CannonIcon, DropIcon, FillIcon, CopyAreaIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectIcon, SelectIcon, TextIcon } from './icons'
+import { ArrowIcon, BallIcon, CannonIcon, ClearIcon, DropIcon, FillIcon, CopyAreaIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectIcon, SelectIcon, TextIcon } from './icons'
 
 const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Element }[] = [
   { tool: 'select', label: 'Select', key: 'V', icon: SelectIcon },
@@ -42,9 +42,11 @@ interface Props {
   onAddCurve(family: CurveFamily, params: CurveParams, rainbow: boolean, label: string): void
   /** Gravity: drop everything on screen (or the selection) so it stacks up. */
   onDrop(): void
+  /** Clear the whole drawing with a random fun animation. */
+  onClear(): void
 }
 
-export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onOpenFile, capturing, onAddCurve, onDrop }: Props) {
+export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onOpenFile, capturing, onAddCurve, onDrop, onClear }: Props) {
   const tool = useAppStore((s) => s.tool)
   const color = useAppStore((s) => s.color)
   const size = useAppStore((s) => s.size)
@@ -63,6 +65,9 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onO
       <CurvesMenu onAdd={onAddCurve} />
       <button title="Gravity — drop everything on screen (or the selection) so it stacks up (D)" onClick={onDrop}>
         <DropIcon />
+      </button>
+      <button title="Clear screen — wipes the drawing in a surprise way; ⌘Z brings it back (X)" onClick={onClear}>
+        <ClearIcon />
       </button>
 
       <div className="sep" />

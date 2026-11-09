@@ -280,6 +280,10 @@ export function App() {
   }, [importImages, openSketchFile])
 
   /** ⇧C / toolbar: drag a rectangle; exactly that area is copied (white background). */
+  const clearScreen = useCallback(() => {
+    if (engine?.clearScreen()) setToast('Cleared — ⌘Z brings it back')
+  }, [engine])
+
   const copyArea = useCallback(() => {
     if (!engine) return
     if (capturing) {
@@ -346,6 +350,7 @@ export function App() {
       if (TOOL_KEYS[key]) s.setTool(TOOL_KEYS[key])
       else if (key === 'p') s.setTool('pen')
       else if (key === 'd' && !e.shiftKey) engine?.dropItems()
+      else if (key === 'x' && !e.shiftKey) clearScreen()
       else if (key === '[' || key === ']') {
         s.stepSize(key === '[' ? -1 : 1)
         engine?.applyStyle({ size: useAppStore.getState().size })
@@ -357,7 +362,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [exportImage, engine, copyImage, copyArea, pickSketchFile, saveSketchFile])
+  }, [exportImage, engine, copyImage, copyArea, pickSketchFile, saveSketchFile, clearScreen])
 
   return (
     <>
@@ -375,6 +380,7 @@ export function App() {
         onOpenFile={pickSketchFile}
         capturing={capturing}
         onDrop={() => engine?.dropItems()}
+        onClear={clearScreen}
         onAddCurve={(family, params, rainbow, label) => {
           engine?.addCurve(family, params, rainbow)
           setToast(label)

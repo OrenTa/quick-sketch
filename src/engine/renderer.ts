@@ -2,6 +2,7 @@ import { visibleWorldRect } from './camera'
 import { buildItemGeometry, drawCurveProgress, drawItem, type Geometry } from './draw'
 import { itemBounds, rectsIntersect } from './geometry'
 import { PAPER } from './colors'
+import type { Ghost } from './toys/clearAnimation'
 import type { Ball } from './toys/physics'
 import { drawBall, drawCannonOverlay, type CannonOverlay } from './toys/toyArt'
 import type { Affine } from './transform'
@@ -17,6 +18,7 @@ interface CachedItem {
 }
 
 const SELECTION_COLOR = '#1971c2'
+const GUIDE_COLOR = '#e0388f'
 export const HANDLE_SIZE = 8 // CSS px
 
 export interface OverlayOptions {
@@ -28,10 +30,14 @@ export interface OverlayOptions {
   selection?: { rect: Rect; handles: boolean } | null
   /** Marquee (drag-to-select) rectangle in screen CSS px. */
   marquee?: Rect | null
+  /** Alignment guides while moving, as screen CSS px segments [x1, y1, x2, y2]. */
+  guides?: readonly [number, number, number, number][] | null
   /** Eraser outline in screen CSS px. */
   eraser?: { x: number; y: number; r: number } | null
   /** Items falling during "drop everything", drawn shifted down by `dy` (world units). */
   dropping?: readonly { item: SceneItem; dy: number }[] | null
+  /** Pieces of a just-cleared drawing flying away ("clear screen"). */
+  ghosts?: readonly Ghost[] | null
   /** Bouncing balls (the physics toy), in world coordinates. */
   balls?: readonly Ball[]
   /** Cannon game: cannon, planes, bombs, explosions (screen CSS px). */
@@ -137,6 +143,18 @@ export class Renderer {
         drawItem(ctx, item, this.entry(item).path)
       }
     }
+    if (o.ghosts?.length) {
+      for (const g of o.ghosts) {
+        this.applyCamera(ctx, cam)
+        ctx.globalAlpha = Math.min(1, g.alpha)
+        ctx.translate(g.cx + g.dx, g.cy + g.dy)
+        ctx.rotate(g.rot)
+        ctx.scale(g.scale, g.scale)
+        ctx.translate(-g.cx, -g.cy)
+        drawItem(ctx, g.item, this.entry(g.item).path)
+      }
+      ctx.globalAlpha = 1
+    }
     if (o.draft) {
       this.applyCamera(ctx, cam)
       drawItem(ctx, o.draft, buildItemGeometry(o.draft, false))
@@ -202,6 +220,17 @@ export class Renderer {
         ctx.fillStyle = SELECTION_COLOR
         ctx.fill()
       }
+    }
+    if (o.guides?.length) {
+      ctx.strokeStyle = GUIDE_COLOR
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      for (const [x1, y1, x2, y2] of o.guides) {
+        // Half-pixel offset keeps the 1px line crisp.
+        ctx.moveTo(Math.round(x1) + 0.5, Math.round(y1) + 0.5)
+        ctx.lineTo(Math.round(x2) + 0.5, Math.round(y2) + 0.5)
+      }
+      ctx.stroke()
     }
     if (o.cannonGame) drawCannonOverlay(ctx, o.cannonGame)
     if (o.marquee) {
