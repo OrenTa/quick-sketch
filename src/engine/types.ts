@@ -174,7 +174,7 @@ export type SceneItem =
 /** Items that can carry a `fill` color (whether this one is actually closed is up to fill.ts). */
 export type FillableItem = StrokeItem | ShapeItem | CurveItem | NodeItem | IconItem
 
-export type Tool = 'select' | 'pen' | ShapeKind | 'text' | 'node' | 'icon' | 'ball' | 'cannon' | 'eraser' | 'fill'
+export type Tool = 'select' | 'pen' | 'shapepen' | ShapeKind | 'text' | 'node' | 'icon' | 'ball' | 'cannon' | 'eraser' | 'fill'
 
 export const SHAPE_KINDS: readonly ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse']
 

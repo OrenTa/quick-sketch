@@ -7,11 +7,12 @@ import { IconMenu } from './IconMenu'
 import { ExportMenu } from './ExportMenu'
 import type { StyleChange } from '../engine/Engine'
 import type { Tool } from '../engine/types'
-import { ArrowIcon, BallIcon, CannonIcon, ClearIcon, DropIcon, FillIcon, CopyAreaIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectIcon, SelectIcon, TextIcon } from './icons'
+import { ArrowIcon, BallIcon, CannonIcon, ClearIcon, DropIcon, FillIcon, CopyAreaIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectIcon, ShapePenIcon, SelectIcon, TextIcon } from './icons'
 
 const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Element }[] = [
   { tool: 'select', label: 'Select', key: 'V', icon: SelectIcon },
-  { tool: 'pen', label: 'Pen', key: 'B', icon: PenIcon },
+  { tool: 'pen', label: 'Pen — fully freehand', key: 'B', icon: PenIcon },
+  { tool: 'shapepen', label: 'Shape pen — draw roughly, lines, boxes, circles, triangles and arrows snap clean', key: 'S', icon: ShapePenIcon },
   { tool: 'line', label: 'Line', key: 'L', icon: LineIcon },
   { tool: 'arrow', label: 'Arrow', key: 'A', icon: ArrowIcon },
   { tool: 'rect', label: 'Rectangle', key: 'R', icon: RectIcon },

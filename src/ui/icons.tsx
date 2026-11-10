@@ -32,6 +32,15 @@ export const PenIcon = () => (
   </Icon>
 )
 
+/** Pen with a small clean circle and square: draw roughly, get neat shapes. */
+export const ShapePenIcon = () => (
+  <Icon>
+    <path d="M21.2 9.8a1 1 0 0 0-2.8-2.8L9.5 15.9 8 20l4.1-1.5z" />
+    <circle cx="6" cy="6" r="3.2" />
+    <rect x="12.5" y="2.8" width="6" height="6" rx="0.5" />
+  </Icon>
+)
+
 export const EraserIcon = () => (
   <Icon>
     <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />

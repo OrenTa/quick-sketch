@@ -34,6 +34,7 @@ import { imageAssetIds, imageRegistry } from './images'
 import { isTypingTarget } from './keys'
 import { shapeHeads } from './heads'
 import { DEFAULT_ICON_SIZE } from './lineIcons'
+import { polygonSamples, recognizeShape } from './recognize'
 import { snapPoint, type SnapResult } from './snap'
 import { snapMove, type GuideLine } from './guides'
 import { HANDLE_SIZE, Renderer } from './renderer'
@@ -147,6 +148,8 @@ const FIT_PADDING = 48
 const ERASER_RADIUS_PX = 10
 /** Shapes smaller than this on screen are treated as accidental clicks and dropped. */
 const MIN_SHAPE_PX = 3
+/** Shape pen: strokes smaller than this on screen stay freehand (dots, ticks). */
+const MIN_RECOGNIZE_PX = 24
 /** How close (screen px) a moving item must get to an alignment before it jumps onto it. */
 const GUIDE_SNAP_PX = 6
 
@@ -1366,7 +1369,7 @@ export class Engine {
         if (extentPx >= MIN_SHAPE_PX) this.scene.addItem(item)
         else this.requestRender() // clear the tiny draft
       } else {
-        this.scene.addItem(item)
+        this.scene.addItem(this.tool === 'shapepen' ? this.autoCorrect(item) : item)
       }
       return
     }
@@ -1377,6 +1380,30 @@ export class Engine {
       if (ids.size > 0) this.scene.removeItems(this.withAttached(ids))
       this.committedDirty = true
       this.requestRender()
+    }
+  }
+
+  /** Shape pen: replace a hand-drawn stroke with the clean shape it looks like (or keep it as drawn). */
+  private autoCorrect(stroke: StrokeItem): SceneItem {
+    const xs = stroke.points.map((p) => p[0])
+    const ys = stroke.points.map((p) => p[1])
+    const extentPx = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * this.camera.zoom
+    const shape = extentPx >= MIN_RECOGNIZE_PX ? recognizeShape(stroke.points) : null
+    if (!shape) return stroke
+    const { id, color, size } = stroke
+    switch (shape.kind) {
+      case 'line':
+      case 'arrow': {
+        const [[x1, y1], [x2, y2]] = [shape.a, shape.b]
+        const item: ShapeItem = { id, type: 'shape', shape: shape.kind, color, size, x1, y1, x2, y2 }
+        if (shape.kind === 'arrow' && shape.double) item.startHead = 'arrow'
+        return item
+      }
+      case 'rect':
+      case 'ellipse':
+        return { id, type: 'shape', shape: shape.kind, color, size, x1: shape.x1, y1: shape.y1, x2: shape.x2, y2: shape.y2 }
+      case 'polygon':
+        return { ...stroke, points: polygonSamples(shape.points, Math.max(size * 0.6, 2 / this.camera.zoom)) }
     }
   }
 

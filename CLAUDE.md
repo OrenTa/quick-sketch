@@ -4,11 +4,14 @@ Local, offline sketching app: infinite canvas for quick sketches with a mouse or
 Runs in the browser (Vite + React + TypeScript, Canvas 2D) and as a macOS desktop app (Tauri v2).
 Product spec: `SPEC.md`. User-facing docs and controls: `README.md`.
 
-_Last updated: 2026-11-08. Git tag `working-2026-11-05` marks the earlier fully working state._
+_Last updated: 2026-11-10. Git tag `working-2026-11-05` marks the earlier fully working state._
 
 ## Working features (all verified in a real browser)
 - **Drawing:** pen (perfect-freehand, pressure simulated from speed), line, arrow, rectangle, ellipse
   (⇧ constrains), multi-line text, whole-stroke eraser, 8 colors + custom, 6 line widths (2/4/8/12/16/24; text, box and icon sizes interpolate via `sizeScale.ts`).
+- **Shape pen (S):** freehand stroke that auto-corrects on lift (`recognize.ts`, pure): line / one-stroke arrow
+  (double-headed too) / axis-aligned rect / ellipse → real `shape` items; other 3–6 corner polygons → a straight-edged
+  `stroke`; anything else (or < 24 screen px) stays freehand. Pen (B) never corrects.
 - **Canvas:** infinite, two-finger pan, pinch / ⌘-scroll zoom (10–800%), fit to content (⇧1), dot grid.
 - **Select tool (V):** click / ⇧-click / box-select, move, corner-resize, restyle selection,
   duplicate (⌘D), delete, arrow-key nudge, align left/right/top/bottom + center horizontally/vertically (⌥A/⌥D/⌥W/⌥S/⌥C/⌥V or
@@ -65,7 +68,7 @@ _Last updated: 2026-11-08. Git tag `working-2026-11-05` marks the earlier fully 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (175: scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
+npm test               # vitest unit tests (183: recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}
@@ -168,5 +171,5 @@ only on `desktop-app` (Tauri commit + one merge from `main` per feature).
 
 ## Ideas backlog (not built)
 Universal (Intel + Apple Silicon) desktop build; global-hotkey popup window + menu-bar icon;
-highlighter; image crop/opacity; SVG export; shape auto-correct; time-lapse replay (points store timestamps);
+highlighter; image crop/opacity; SVG export; time-lapse replay (points store timestamps);
 iPad-as-tablet; rotation; dark mode; real Force Touch pressure in WebKit.

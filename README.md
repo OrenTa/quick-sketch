@@ -26,6 +26,7 @@ or at a different port (the dev server is pinned to 5173 for this reason).
 | Fit to content | ⇧1 |
 | Undo / Redo | ⌘Z / ⌘⇧Z |
 | Select · Pen · Line · Arrow · Rectangle · Ellipse · Text · Eraser | V · B · L · A · R · O · T · E |
+| Shape pen | **S**: draw roughly; when you lift, a line, box, circle/ellipse, triangle (or other simple polygon) or one-stroke arrow snaps clean. Anything else stays as you drew it. The normal Pen (B) is always fully freehand |
 | Select | Click (⇧ to add/remove) or drag a box around items; ⌘A selects all |
 | Move / resize | Drag the selection; drag a corner handle to resize (⇧ keeps proportions) |
 | Edit selection | Pick a color/size to restyle · ⌘D duplicate · ⌫ delete · arrows nudge (⇧ ×10) · Esc deselect · double-click text to edit |
