@@ -7,7 +7,7 @@ import { IconMenu } from './IconMenu'
 import { ExportMenu } from './ExportMenu'
 import type { StyleChange } from '../engine/Engine'
 import type { Tool } from '../engine/types'
-import { ArrowIcon, BallIcon, CannonIcon, ClearIcon, DropIcon, FillIcon, CopyAreaIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectIcon, ShapePenIcon, SelectIcon, TextIcon } from './icons'
+import { ArrowIcon, BallIcon, CannonIcon, PaddleIcon, ClearIcon, DropIcon, FillIcon, CopyAreaIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectIcon, ShapePenIcon, SelectIcon, TextIcon } from './icons'
 
 const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Element }[] = [
   { tool: 'select', label: 'Select', key: 'V', icon: SelectIcon },
@@ -21,6 +21,7 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Ele
   { tool: 'fill', label: 'Fill — click inside a closed shape to color it (again to remove)', key: 'I', icon: FillIcon },
   { tool: 'ball', label: 'Bouncy ball — click to drop, drag to throw', key: 'G', icon: BallIcon },
   { tool: 'cannon', label: 'Cannon — place it, drag from it to aim, click it to fire', key: 'K', icon: CannonIcon },
+  { tool: 'paddle', label: 'Paddle game — move with the mouse or ← →, Space launches the ball to pop your drawing', key: 'J', icon: PaddleIcon },
   { tool: 'eraser', label: 'Eraser', key: 'E', icon: EraserIcon },
 ]
 

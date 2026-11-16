@@ -40,6 +40,7 @@ import { snapMove, type GuideLine } from './guides'
 import { HANDLE_SIZE, Renderer } from './renderer'
 import { BallToy } from './toys/balls'
 import { CannonGame } from './toys/cannonGame'
+import { PaddleGame } from './toys/paddleGame'
 import { ClearAnimation } from './toys/clearAnimation'
 import { DropAnimation } from './toys/dropAnimation'
 import type { ToyHost } from './toys/host'
@@ -257,6 +258,7 @@ export class Engine {
   private drop: DropAnimation
   private clearFx: ClearAnimation
   private cannonGame: CannonGame
+  private paddleGame: PaddleGame
   /** Box whose connection dots are showing (pointer is on or near it). */
   private hoverNodeId: string | null = null
   private selected = new Set<string>()
@@ -338,10 +340,19 @@ export class Engine {
       },
       cursorChanged: () => this.updateCursor(),
     })
+    this.paddleGame = new PaddleGame({
+      ...host,
+      toolActive: () => this.tool === 'paddle',
+      editingId: () => this.editing?.item.id ?? null,
+      pop: (ids, join) => this.scene.removeItems(this.withAttached(ids), { joinPrevious: join }),
+      popSound: () => hooks.ballSound?.bounce(0.55, 1.9 + Math.random() * 0.6),
+      tock: (intensity, pitch) => hooks.ballSound?.bounce(intensity, pitch),
+    })
     this.scene.onChange = () => {
       // Toys react to the drawing as it is now; a fall in progress is abandoned (items stay put).
       this.balls.sceneChanged()
       this.cannonGame.sceneChanged()
+      this.paddleGame.sceneChanged()
       this.drop.cancel()
       // Stop animating a curve that was undone, edited or erased.
       if (this.reveal && !this.scene.getItems().includes(this.reveal.item)) this.endReveal()
@@ -402,6 +413,7 @@ export class Engine {
     this.tool = tool
     if (tool !== 'select') this.setSelection([])
     this.cannonGame.toolChanged(tool === 'cannon', !this.busy)
+    this.paddleGame.toolChanged(tool === 'paddle')
     this.updateCursor()
   }
 
@@ -561,6 +573,7 @@ export class Engine {
     this.balls.clear()
     this.clearFx.cancel()
     this.cannonGame.reset()
+    this.paddleGame.reset()
     this.drop.cancel()
     this.camera = camera ?? { x: this.width / 2, y: this.height / 2, zoom: 1 }
     // Free the previous sketch's pictures and start loading this one's (off-screen ones too,
@@ -1178,6 +1191,11 @@ export class Engine {
       return
     }
 
+    if (this.tool === 'paddle') {
+      this.paddleGame.pointerDown()
+      return
+    }
+
     if (this.tool === 'eraser') {
       this.erasing = { pointerId: e.pointerId, ids: new Set(), last: [wx, wy] }
       this.canvas.setPointerCapture(e.pointerId)
@@ -1237,6 +1255,7 @@ export class Engine {
       return
     }
     if (this.tool === 'cannon' && this.cannonGame.pointerMove(e.pointerId, ...this.local(e))) return
+    if (this.tool === 'paddle' && !this.panning) this.paddleGame.pointerMove(screenToWorld(this.camera, ...this.local(e))[0])
     if (this.balls.drag(e.pointerId, ...screenToWorld(this.camera, ...this.local(e)), e.timeStamp)) return
     if (this.flow && e.pointerId === this.flow.pointerId) {
       const [sx, sy] = this.local(e)
@@ -1879,6 +1898,21 @@ export class Engine {
       e.preventDefault()
       return
     }
+    if (this.tool === 'paddle' && !mod && !this.busy) {
+      if (key === 'escape') {
+        this.hooks.onRequestTool('select') // Esc ends the game
+        return
+      }
+      if (!e.repeat || key.startsWith('arrow')) {
+        if (this.paddleGame.keyDown(e.code === 'Space' ? 'space' : key)) {
+          e.preventDefault()
+          return
+        }
+      } else if (e.code === 'Space') {
+        e.preventDefault()
+        return
+      }
+    }
     if (this.capture && key === 'escape') {
       e.preventDefault()
       this.finishCapture(null)
@@ -1971,6 +2005,7 @@ export class Engine {
   }
 
   private onKeyUp = (e: KeyboardEvent) => {
+    this.paddleGame.keyUp(e.key.toLowerCase())
     if (e.code === 'Space') {
       this.spaceDown = false
       this.updateCursor()
@@ -1978,6 +2013,7 @@ export class Engine {
   }
 
   private onBlur = () => {
+    this.paddleGame.releaseKeys()
     this.spaceDown = false
     this.updateCursor()
   }
@@ -2062,6 +2098,7 @@ export class Engine {
     const falling = this.drop.frame(now)
     const ghosts = this.clearFx.frame(now)
     this.cannonGame.step(now)
+    this.paddleGame.step(now)
     this.balls.step(now)
     let revealProgress: number | null = null
     if (this.reveal) {
@@ -2144,7 +2181,7 @@ export class Engine {
       snap: this.snapHint ? worldToScreen(this.camera, ...this.snapHint.point) : null,
       snapKey: this.snapHint?.kind === 'key',
       dropping: falling?.dropping ?? null,
-      ghosts: ghosts,
+      ghosts: [...(ghosts ?? []), ...this.paddleGame.ghostFrames(now)],
       connectionDots,
       highlight,
       endpointHandles,
@@ -2156,9 +2193,10 @@ export class Engine {
       reveal: revealProgress !== null ? { item: this.reveal!.item, progress: revealProgress } : null,
       balls: this.balls.balls,
       cannonGame: this.cannonGame.overlay(now),
+      paddleGame: this.paddleGame.overlay(now),
     })
     // Keep animating while anything moves.
-    if (revealProgress !== null || this.drop.active || this.clearFx.active || this.balls.animating || this.cannonGame.animating) this.requestRender()
+    if (revealProgress !== null || this.drop.active || this.clearFx.active || this.balls.animating || this.cannonGame.animating || this.paddleGame.animating) this.requestRender()
   }
 
   /** Alignment guides as screen-space segments, a little longer than the items they connect. */
@@ -2284,6 +2322,8 @@ export class Engine {
         return 'default'
       case 'cannon':
         return this.cannonGame.wantsPointer ? 'pointer' : 'crosshair'
+      case 'paddle':
+        return 'ew-resize'
       default:
         return 'crosshair'
     }

@@ -273,6 +273,15 @@ export const CannonIcon = () => (
   </Icon>
 )
 
+/* Paddle game: a ball flying up from a paddle. */
+export const PaddleIcon = () => (
+  <Icon>
+    <rect x="3" y="18" width="12" height="3" rx="1.5" />
+    <circle cx="16" cy="8" r="2.5" />
+    <path d="M14 12.5 11 17" strokeDasharray="1.5 2" />
+  </Icon>
+)
+
 /* Align: a guide line on one edge with two bars of different lengths touching it. */
 export const AlignLeftIcon = () => (
   <Icon>

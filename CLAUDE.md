@@ -35,6 +35,7 @@ _Last updated: 2026-11-10. Git tag `working-2026-11-05` marks the earlier fully 
   collisions, synthesized bounce sound; balls fall off the bottom of the view; Esc clears. Not saved.
   Per-ball bounciness: bottom "Next ball" bar (Clay/Tennis/Rubber/Super presets + slider, remembered).
 - **Cannon (K):** line-drawn; click to place/move — it falls onto the surface below (or a ground line
+- **Paddle game (J):** paddle along the bottom (mouse / ←→), Space or click launches a constant-speed ball that bounces off view edges + paddle (angle from hit offset) and pops the first item it touches (bounces away via the nearest outline normal, speeds up 3%/pop). 3 balls, Game over / "You cleared it" cards. All pops of one game = one undo step (`scene.removeItems(ids, { joinPrevious })`; any foreign scene change starts a new step). `toys/paddle.ts` (pure) + `paddleGame.ts` + `paddleArt.ts`; popped items swell/fade as renderer ghosts. Space doesn't pan in this tool. Not saved.
   above the bottom bar), re-falls when its support is deleted. Planes fly left→right while it's out;
   planes fly both ways; a first bomb hit damages a plane (orange + smoke wisp), a second shoots it down (spiral + smoke, ✈ score in the cannon label). After 15 s of play the planes fight back: bombers drop slow-falling bombs on the cannon (shootable; burst harmlessly on drawings/ground) and the odd purple kamikaze dives at it; 3 hits (cannon orange → red → gray, ♥ lives in the label) = Game over card, click/Enter restarts. Drag from it to aim (angle + power, dotted flight guide); click it /
   Enter fires; ←→ angle, ↑↓ power. Bombs fly ballistically and delete the first item they hit (one undo
@@ -68,7 +69,7 @@ _Last updated: 2026-11-10. Git tag `working-2026-11-05` marks the earlier fully 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (183: recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
+npm test               # vitest unit tests (191: paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}

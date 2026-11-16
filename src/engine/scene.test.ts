@@ -105,4 +105,17 @@ describe('Scene', () => {
     expect(scene.getItems().map((i) => i.id)).toEqual(['b'])
     expect((scene.getItems()[0] as typeof b).y1).toBe(0)
   })
+
+  it('joins several removals into one undo step that restores the exact order', () => {
+    const scene = new Scene()
+    scene.addItems([stroke('a'), stroke('b'), stroke('c'), stroke('d')])
+    scene.removeItems(['b'])
+    scene.removeItems(['d'], { joinPrevious: true })
+    scene.removeItems(['a'], { joinPrevious: true })
+    expect(ids(scene)).toEqual(['c'])
+    scene.undo()
+    expect(ids(scene)).toEqual(['a', 'b', 'c', 'd'])
+    scene.redo()
+    expect(ids(scene)).toEqual(['c'])
+  })
 })

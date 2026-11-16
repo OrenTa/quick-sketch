@@ -102,10 +102,20 @@ export class Scene {
     this.execute({ kind: 'reorder', before: [...this.items], after })
   }
 
-  removeItems(ids: Iterable<string>): void {
+  /** `joinPrevious` makes the removal part of the previous undo step (e.g. one paddle game's pops). */
+  removeItems(ids: Iterable<string>, opts: { joinPrevious?: boolean } = {}): void {
     const idSet = new Set(ids)
     const entries = this.items.map((item, index) => ({ item, index })).filter((e) => idSet.has(e.item.id))
-    if (entries.length > 0) this.execute({ kind: 'remove', entries })
+    if (entries.length === 0) return
+    const cmd: Command = { kind: 'remove', entries }
+    const top = this.undoStack[this.undoStack.length - 1]
+    if (opts.joinPrevious && top && this.redoStack.length === 0) {
+      this.apply(cmd)
+      this.undoStack[this.undoStack.length - 1] = { kind: 'group', cmds: [top, cmd] }
+      this.changed()
+      return
+    }
+    this.execute(cmd)
   }
 
   undo(): boolean {

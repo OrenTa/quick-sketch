@@ -416,6 +416,9 @@ export function App() {
         // While typing, the buttons show (and change) the text being typed.
         <TextBar engine={engine} editing={textEdit?.align === 'left' ? textEdit : null} />
       )}
+      {tool === 'paddle' && !capturing && (
+        <div className="hint">Move the paddle with the mouse or ← → · Space launches the ball · pop everything! · Esc ends</div>
+      )}
       {tool === 'cannon' && !capturing && (
         <div className="hint">
           Click to place the cannon · drag from it to aim · click it or press Enter to fire · ←→ angle · ↑↓ power

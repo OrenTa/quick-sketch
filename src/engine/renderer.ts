@@ -5,6 +5,7 @@ import { PAPER } from './colors'
 import type { Ghost } from './toys/clearAnimation'
 import type { Ball } from './toys/physics'
 import { drawBall, drawCannonOverlay, type CannonOverlay } from './toys/toyArt'
+import { drawPaddleOverlay, type PaddleOverlay } from './toys/paddleArt'
 import type { Affine } from './transform'
 import type { Camera, CurveItem, Rect, SceneItem } from './types'
 
@@ -42,6 +43,8 @@ export interface OverlayOptions {
   balls?: readonly Ball[]
   /** Cannon game: cannon, planes, bombs, explosions (screen CSS px). */
   cannonGame?: CannonOverlay | null
+  /** Paddle game: paddle, ball, pops, score (screen CSS px). */
+  paddleGame?: PaddleOverlay | null
   /** Extra items drawn as-is on top (flowchart drafts, connectors re-routed during a move). */
   extras?: readonly SceneItem[]
   /** Connection dots on a hovered box (screen px); `active` is the one under the pointer (-1 = none). */
@@ -233,6 +236,7 @@ export class Renderer {
       ctx.stroke()
     }
     if (o.cannonGame) drawCannonOverlay(ctx, o.cannonGame)
+    if (o.paddleGame) drawPaddleOverlay(ctx, o.paddleGame)
     if (o.marquee) {
       const r = o.marquee
       ctx.fillStyle = 'rgba(25, 113, 194, 0.08)'
