@@ -1,4 +1,3 @@
-import { scaleBySize } from './sizeScale'
 import { curveGeometry, curveLineWidth, rainbowColor, type Pt } from './curves'
 import { flowLineWidth, nodeFontSize, nodeHeightForLines, nodeTextWidth, polylineMidpoint, wrapText } from './flow'
 import { arrowHeadSize } from './geometry'
@@ -18,13 +17,8 @@ const RAINBOW_CHUNKS = 64
 export const FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
 export const LINE_HEIGHT = 1.25
 
-/** Brush size (S/M/L) → font size for text, in world units. */
-export function fontSizeFor(brushSize: number): number {
-  return Math.round(scaleBySize(brushSize, [[4, 16], [8, 24], [16, 40]], 10))
-}
-
-export function cssFont(fontSize: number): string {
-  return `${fontSize}px ${FONT_FAMILY}`
+export function cssFont(fontSize: number, bold = false): string {
+  return `${bold ? 'bold ' : ''}${fontSize}px ${FONT_FAMILY}`
 }
 
 let measureCtx: CanvasRenderingContext2D | null = null
@@ -71,9 +65,9 @@ export function measureLabel(text: string, size: number): { labelWidth: number; 
 }
 
 /** Measure multi-line text in world units, matching how drawItem renders it. */
-export function measureText(text: string, fontSize: number): { width: number; height: number } {
+export function measureText(text: string, fontSize: number, bold = false): { width: number; height: number } {
   measureCtx ??= document.createElement('canvas').getContext('2d')!
-  measureCtx.font = cssFont(fontSize)
+  measureCtx.font = cssFont(fontSize, bold)
   const lines = text.split('\n')
   const width = Math.max(...lines.map((l) => measureCtx!.measureText(l).width), 0)
   return { width: Math.ceil(width), height: Math.ceil(lines.length * fontSize * LINE_HEIGHT) }
@@ -382,7 +376,7 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: SceneItem, geom: G
     }
     case 'text': {
       ctx.fillStyle = item.color
-      ctx.font = cssFont(item.fontSize)
+      ctx.font = cssFont(item.fontSize, item.bold)
       // 'middle' of each line box matches how the browser centers text in a CSS line-height,
       // so the canvas text lines up with the editing textarea.
       ctx.textBaseline = 'middle'

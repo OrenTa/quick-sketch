@@ -3,6 +3,7 @@ import type { AlignEdge } from '../engine/align'
 import type { Engine } from '../engine/Engine'
 import { FILL_PALETTE, useAppStore } from '../store'
 import { HeadPicker } from './HeadPicker'
+import { TextStyleButtons } from './TextBar'
 import { NODE_SHAPES } from './FlowMenu'
 import {
   AlignBottomIcon,
@@ -35,6 +36,7 @@ export function SelectionBar({ engine, count }: { engine: Engine; count: number 
   const hasConnectors = useAppStore((s) => s.selectionHasConnectors)
   const fillable = useAppStore((s) => s.selectionFillable)
   const heads = useAppStore((s) => s.selectionHeads)
+  const text = useAppStore((s) => s.selectionText)
   return (
     <div className="bar selection-bar" onPointerDown={keepCanvasFocus}>
       <span className="selection-count">{count === 1 ? '1 item' : `${count} items`}</span>
@@ -57,6 +59,12 @@ export function SelectionBar({ engine, count }: { engine: Engine; count: number 
           <button title="Straight arrows" onClick={() => engine.setConnectorRouting('straight')}>
             <StraightIcon />
           </button>
+          <div className="sep" />
+        </>
+      )}
+      {text && (
+        <>
+          <TextStyleButtons engine={engine} fontSize={text.fontSize} bold={text.bold} />
           <div className="sep" />
         </>
       )}

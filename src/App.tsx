@@ -25,6 +25,7 @@ import { SelectionBar } from './ui/SelectionBar'
 import { SketchBar } from './ui/SketchBar'
 import { UndoIcon } from './ui/icons'
 import { TextEditor } from './ui/TextEditor'
+import { TextBar } from './ui/TextBar'
 import { TOOL_KEYS, ToolBar, keepCanvasFocus } from './ui/ToolBar'
 import { BallBar } from './ui/BallBar'
 
@@ -55,6 +56,10 @@ export function App() {
       getBrush: () => {
         const { color, size } = useAppStore.getState()
         return { color, size }
+      },
+      getTextStyle: () => {
+        const { textSize, textBold } = useAppStore.getState()
+        return { fontSize: textSize, bold: textBold }
       },
       onStateChange: (state) => useAppStore.getState().setEngineState(state),
       onTextEdit: setTextEdit,
@@ -369,7 +374,16 @@ export function App() {
       <canvas ref={canvasRef} className="canvas" />
       {textEdit && (
         // Keyed by item id so each edit session gets a fresh editor.
-        <TextEditor key={textEdit.id} edit={textEdit} onCommit={(text) => engine?.commitText(text)} />
+        <TextEditor
+          key={textEdit.id}
+          edit={textEdit}
+          onCommit={(text) => engine?.commitText(text)}
+          onToggleBold={() => {
+            const bold = !textEdit.bold
+            useAppStore.getState().setTextBold(bold)
+            engine?.setTextStyle({ bold })
+          }}
+        />
       )}
       <ToolBar
         onExport={exportImage}
@@ -398,6 +412,10 @@ export function App() {
         <div className="hint">Click to drop a ball · drag and let go to throw · Esc clears</div>
       )}
       {tool === 'ball' && !capturing && !galleryOpen && <BallBar />}
+      {engine && (tool === 'text' || textEdit?.align === 'left') && !capturing && !galleryOpen && (
+        // While typing, the buttons show (and change) the text being typed.
+        <TextBar engine={engine} editing={textEdit?.align === 'left' ? textEdit : null} />
+      )}
       {tool === 'cannon' && !capturing && (
         <div className="hint">
           Click to place the cannon · drag from it to aim · click it or press Enter to fire · ←→ angle · ↑↓ power

@@ -31,9 +31,9 @@ or at a different port (the dev server is pinned to 5173 for this reason).
 | Move / resize | Drag the selection; drag a corner handle to resize (⇧ keeps proportions) |
 | Edit selection | Pick a color/size to restyle · ⌘D duplicate · ⌫ delete · arrows nudge (⇧ ×10) · Esc deselect · double-click text to edit |
 | Straight lines / squares / circles | Hold ⇧ while dragging a shape |
-| Text | Click to place, type (Enter = new line); click away or Esc to finish. Click existing text with the Text tool to edit it |
+| Text | Click to place, type (Enter = new line); click away or Esc to finish. Click existing text with the Text tool to edit it. Bottom bar: size S / M / L / XL and **B** bold (⌘B while typing); with text selected, the same buttons are in the selection bar |
 | Colors | 1–8 (or the custom picker) |
-| Size (line width & text size) | [ / ] |
+| Size (line width; box and arrow-label text) | [ / ] |
 | Save as PNG / JPG | ⌘S / ⌘⇧S (or the Save menu) |
 | Copy to clipboard (as PNG) | ⌘C — the selection, or the whole drawing if nothing is selected |
 | Copy an area to clipboard | ⇧C or the toolbar button, then drag over the area (Esc cancels) |

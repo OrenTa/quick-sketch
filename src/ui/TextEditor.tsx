@@ -14,13 +14,15 @@ function wrappedLineCount(text: string, width: number, fontSize: number): number
 interface Props {
   edit: TextEditState
   onCommit(text: string): void
+  /** ⌘B */
+  onToggleBold?(): void
 }
 
 /**
  * A transparent textarea laid exactly over where the text will render on the canvas.
  * It grows with its content. Blur, Esc or ⌘Enter commits.
  */
-export function TextEditor({ edit, onCommit }: Props) {
+export function TextEditor({ edit, onCommit, onToggleBold }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null)
   const [value, setValue] = useState(edit.text)
   const done = useRef(false)
@@ -38,7 +40,7 @@ export function TextEditor({ edit, onCommit }: Props) {
   }
 
   // Size the box from the same measurement the canvas uses, plus room for the caret.
-  const m = measureText(value || ' ', edit.fontSize)
+  const m = measureText(value || ' ', edit.fontSize, edit.bold)
   const z = edit.zoom
   const centered = edit.align === 'center'
   // Box text wraps at the box's text width; the textarea wraps the same way (same font, same width).
@@ -56,6 +58,11 @@ export function TextEditor({ edit, onCommit }: Props) {
       onChange={(e) => setValue(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
+        if (onToggleBold && e.key.toLowerCase() === 'b' && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault()
+          onToggleBold()
+          return
+        }
         if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
           e.preventDefault()
           commit()
@@ -66,7 +73,7 @@ export function TextEditor({ edit, onCommit }: Props) {
         top: centered ? edit.screenY - height / 2 : edit.screenY,
         width,
         height,
-        font: cssFont(edit.fontSize * z),
+        font: cssFont(edit.fontSize * z, edit.bold),
         lineHeight: LINE_HEIGHT,
         color: edit.color,
         textAlign: centered ? 'center' : 'left',

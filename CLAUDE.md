@@ -8,7 +8,7 @@ _Last updated: 2026-11-10. Git tag `working-2026-11-05` marks the earlier fully 
 
 ## Working features (all verified in a real browser)
 - **Drawing:** pen (perfect-freehand, pressure simulated from speed), line, arrow, rectangle, ellipse
-  (⇧ constrains), multi-line text, whole-stroke eraser, 8 colors + custom, 6 line widths (2/4/8/12/16/24; text, box and icon sizes interpolate via `sizeScale.ts`).
+  (⇧ constrains), multi-line text (own size S/M/L/XL = 16/24/40/64 + bold: Text-tool bottom bar, selection bar, ⌘B while typing; `TextItem.bold`, `Engine.setTextStyle`; brush size no longer resizes free text), whole-stroke eraser, 8 colors + custom, 6 line widths (2/4/8/12/16/24; text, box and icon sizes interpolate via `sizeScale.ts`).
 - **Shape pen (S):** freehand stroke that auto-corrects on lift (`recognize.ts`, pure): line / one-stroke arrow
   (double-headed too) / axis-aligned rect / ellipse → real `shape` items; other 3–6 corner polygons → a straight-edged
   `stroke`; anything else (or < 24 screen px) stays freehand. Pen (B) never corrects.

@@ -716,3 +716,9 @@ textarea {
   margin-left: auto;
   margin-right: 8px;
 }
+
+/* text size / bold buttons */
+.bar .bold-btn {
+  font-weight: 800;
+  min-width: 32px;
+}

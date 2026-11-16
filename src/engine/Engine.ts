@@ -3,7 +3,7 @@ import { canFill, fillTargetAt } from './fill'
 import { newId } from './id'
 import { fitRect, screenToWorld, visibleWorldRect, worldToScreen, zoomAt } from './camera'
 import { CURVES, curveGeometry, type CurveParams } from './curves'
-import { LINE_HEIGHT, fitNodeHeight, fontSizeFor, labelFontSize, measureLabel, measureText } from './draw'
+import { LINE_HEIGHT, fitNodeHeight, labelFontSize, measureLabel, measureText } from './draw'
 import {
   DEFAULT_NODE_SIZE,
   SIDES,
@@ -81,6 +81,8 @@ export interface EngineState {
   selectionFillable: boolean
   /** Ends of the selected lines / arrows: each is the shared head, or null when they differ. Null when no line is selected. */
   selectionHeads: { start: LineHead | null; end: LineHead | null } | null
+  /** Size and weight of the selected text items (null where they differ). Null when no text is selected. */
+  selectionText: { fontSize: number | null; bold: boolean | null } | null
 }
 
 /** Where and how the UI should show the text-editing overlay. */
@@ -89,6 +91,7 @@ export interface TextEditState {
   text: string
   color: string
   fontSize: number
+  bold?: boolean
   /** Text anchor in CSS pixels relative to the canvas: top-left for 'left', center for 'center'. */
   screenX: number
   screenY: number
@@ -100,6 +103,8 @@ export interface TextEditState {
 
 export interface EngineHooks {
   getBrush(): { color: string; size: number }
+  /** Size and weight for new text. */
+  getTextStyle?(): { fontSize: number; bold: boolean }
   /** Shape for new boxes and routing for new arrows. */
   getFlowStyle?(): { shape: NodeShape; routing: 'elbow' | 'straight' }
   /** Which icon the Icon tool places. */
@@ -127,7 +132,7 @@ export interface EngineHooks {
 /** Style change applied to the current selection from the toolbar. */
 export interface StyleChange {
   color?: string
-  /** Brush size: line width for strokes/shapes, mapped to font size for text. */
+  /** Brush size: line width for strokes/shapes (text has its own size: `setTextStyle`). */
   size?: number
   /** Inside color for boxes, rectangles, ellipses, icons and closed drawings; `null` removes it. */
   fill?: string | null
@@ -581,8 +586,7 @@ export class Engine {
       }
       if (change.size !== undefined) {
         if (next.type === 'text') {
-          const fontSize = fontSizeFor(change.size)
-          next = { ...next, fontSize, ...measureText(next.text, fontSize) }
+          // Text keeps its own size (Text size picker).
         } else if (next.type === 'node') {
           next = fitNodeHeight({ ...next, size: change.size }) // bigger text may need a taller box
         } else if (next.type === 'connector') {
@@ -594,6 +598,34 @@ export class Engine {
       return next
     })
     this.scene.updateItems(this.withConnectors(updated))
+  }
+
+  /**
+   * Change the size / boldness of the selected text items and of the text being typed.
+   * One undo step for the selection; the text being typed just updates its overlay.
+   */
+  setTextStyle(change: { fontSize?: number; bold?: boolean }): void {
+    const restyle = (item: TextItem): TextItem => {
+      const fontSize = change.fontSize ?? item.fontSize
+      const bold = change.bold ?? !!item.bold
+      const { bold: _b, ...rest } = item
+      return { ...rest, fontSize, ...(bold ? { bold: true } : {}), ...measureText(item.text, fontSize, bold) }
+    }
+    const ed = this.editing
+    if (ed?.kind === 'text') {
+      const item = restyle(ed.item)
+      // Keep the first line's middle where it was, so the text grows around the click point.
+      const oldLh = ed.item.fontSize * LINE_HEIGHT
+      const newLh = item.fontSize * LINE_HEIGHT
+      this.editing = { ...ed, item: { ...item, y: ed.item.y + (oldLh - newLh) / 2 } }
+      this.emitTextEdit()
+      return
+    }
+    if (this.busy) return
+    const changed = this.selectedItems()
+      .filter((i): i is TextItem => i.type === 'text')
+      .map(restyle)
+    if (changed.length) this.scene.updateItems(changed)
   }
 
   /** Can this item have an inside color? */
@@ -1011,9 +1043,9 @@ export class Engine {
     if (!trimmed) {
       if (!isNew) this.scene.removeItems([item.id])
     } else if (isNew) {
-      this.scene.addItem({ ...item, text: trimmed, ...measureText(trimmed, item.fontSize) })
-    } else if (trimmed !== item.text) {
-      this.scene.updateItem({ ...item, text: trimmed, ...measureText(trimmed, item.fontSize) })
+      this.scene.addItem({ ...item, text: trimmed, ...measureText(trimmed, item.fontSize, item.bold) })
+    } else if (trimmed !== item.text || !sameTextStyle(item, this.scene.getItems().find((i) => i.id === item.id))) {
+      this.scene.updateItem({ ...item, text: trimmed, ...measureText(trimmed, item.fontSize, item.bold) })
     }
     this.committedDirty = true
     this.requestRender()
@@ -1126,7 +1158,7 @@ export class Engine {
     if (this.tool === 'text') {
       // preventDefault stops the browser moving focus away from the overlay we're about to show.
       e.preventDefault()
-      this.beginTextEdit(wx, wy, color, size)
+      this.beginTextEdit(wx, wy, color)
       return
     }
 
@@ -1595,7 +1627,7 @@ export class Engine {
             g.items.map((item) => {
               const next = transformItem(item, g.m)
               // Re-measure scaled text so its box matches the real glyph widths.
-              return resized && next.type === 'text' ? { ...next, ...measureText(next.text, next.fontSize) } : next
+              return resized && next.type === 'text' ? { ...next, ...measureText(next.text, next.fontSize, next.bold) } : next
             }),
           ),
         )
@@ -1719,7 +1751,7 @@ export class Engine {
   }
 
   /** Clicking existing text edits it; clicking empty canvas starts a new text box there. */
-  private beginTextEdit(wx: number, wy: number, color: string, brushSize: number): void {
+  private beginTextEdit(wx: number, wy: number, color: string): void {
     const items = this.scene.getItems()
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i]
@@ -1728,12 +1760,13 @@ export class Engine {
         return
       }
     }
-    const fontSize = fontSizeFor(brushSize)
+    const { fontSize, bold } = this.hooks.getTextStyle?.() ?? { fontSize: 24, bold: false }
     const item: TextItem = {
       id: newId(),
       type: 'text',
       color,
       fontSize,
+      ...(bold ? { bold: true } : {}),
       text: '',
       // Center the first line vertically on the click point.
       x: wx,
@@ -2157,7 +2190,19 @@ export class Engine {
       selectionHasConnectors: this.selectedItems().some((i) => i.type === 'connector'),
       selectionFillable: this.selectedItems().some((i) => this.canFillItem(i)),
       selectionHeads: this.selectionHeads(),
+      selectionText: this.selectionText(),
     })
+  }
+
+  private selectionText(): { fontSize: number | null; bold: boolean | null } | null {
+    const texts = this.selectedItems().filter((i): i is TextItem => i.type === 'text')
+    if (!texts.length) return null
+    const size = Math.round(texts[0].fontSize)
+    const bold = !!texts[0].bold
+    return {
+      fontSize: texts.every((t) => Math.round(t.fontSize) === size) ? size : null,
+      bold: texts.every((t) => !!t.bold === bold) ? bold : null,
+    }
   }
 
   private selectionHeads(): { start: LineHead | null; end: LineHead | null } | null {
@@ -2188,7 +2233,7 @@ export class Engine {
     if (ed.kind === 'text') {
       const { item } = ed
       const [screenX, screenY] = worldToScreen(this.camera, item.x, item.y)
-      this.hooks.onTextEdit({ id: item.id, text: item.text, color: item.color, fontSize: item.fontSize, screenX, screenY, zoom, align: 'left' })
+      this.hooks.onTextEdit({ id: item.id, text: item.text, color: item.color, fontSize: item.fontSize, bold: item.bold, screenX, screenY, zoom, align: 'left' })
     } else if (ed.kind === 'node') {
       const node = this.nodeById(ed.item.id) ?? ed.item
       const [screenX, screenY] = worldToScreen(this.camera, node.x + node.width / 2, node.y + node.height / 2)
@@ -2263,4 +2308,9 @@ export class Engine {
     target.addEventListener(type, fn, options)
     this.disposers.push(() => target.removeEventListener(type, fn, options))
   }
+}
+
+/** Did a text edit change only the size / weight (so it still needs saving)? */
+function sameTextStyle(a: TextItem, b: SceneItem | undefined): boolean {
+  return b?.type === 'text' && b.fontSize === a.fontSize && !!b.bold === !!a.bold
 }

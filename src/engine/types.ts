@@ -45,6 +45,8 @@ export interface TextItem extends ItemBase {
   y: number
   text: string
   fontSize: number
+  /** Bold text. Absent = normal weight. */
+  bold?: boolean
   width: number
   height: number
 }

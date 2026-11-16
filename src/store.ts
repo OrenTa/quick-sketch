@@ -11,6 +11,14 @@ export const BRUSH_SIZES = [
   { label: 'Huge', value: 24 },
 ] as const
 
+/** Text sizes (font size in world units at 100% zoom). */
+export const TEXT_SIZES = [
+  { label: 'S', name: 'Small', value: 16 },
+  { label: 'M', name: 'Medium', value: 24 },
+  { label: 'L', name: 'Large', value: 40 },
+  { label: 'XL', name: 'Huge', value: 64 },
+] as const
+
 export const PALETTE = [
   { name: 'Black', value: '#1e1e1e' },
   { name: 'Red', value: '#e03131' },
@@ -36,6 +44,8 @@ export const FILL_PALETTE = [
 
 const PENCIL_SOUND_KEY = 'quick-sketch:pencil-sound'
 const BALL_BOUNCE_KEY = 'quick-sketch:ball-bounce'
+const TEXT_SIZE_KEY = 'quick-sketch:text-size'
+const TEXT_BOLD_KEY = 'quick-sketch:text-bold'
 
 /** One-click bounciness presets for the ball tool (fraction of speed kept per bounce). */
 export const BALL_BOUNCES = [
@@ -75,6 +85,11 @@ interface AppState extends EngineState {
   tool: Tool
   color: string
   size: number
+  /** Size and weight for new text. Remembered in this browser. */
+  textSize: number
+  setTextSize(v: number): void
+  textBold: boolean
+  setTextBold(v: boolean): void
   /** Icon placed by the Icon tool. */
   iconKind: IconKind
   setIconKind(kind: IconKind): void
@@ -118,6 +133,21 @@ export const useAppStore = create<AppState>()((set, get) => ({
   selectionHasConnectors: false,
   selectionFillable: false,
   selectionHeads: null,
+  selectionText: null,
+  textSize: readNumber(TEXT_SIZE_KEY, 24),
+  setTextSize: (textSize) => {
+    try {
+      localStorage.setItem(TEXT_SIZE_KEY, String(textSize))
+    } catch {
+      // Preference just won't persist.
+    }
+    set({ textSize })
+  },
+  textBold: readPref(TEXT_BOLD_KEY, false),
+  setTextBold: (textBold) => {
+    writePref(TEXT_BOLD_KEY, textBold)
+    set({ textBold })
+  },
   iconKind: 'user',
   setIconKind: (iconKind) => set({ iconKind }),
   nodeShape: 'process',
