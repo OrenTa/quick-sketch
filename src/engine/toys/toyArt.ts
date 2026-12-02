@@ -72,8 +72,18 @@ export function drawBall(ctx: CanvasRenderingContext2D, b: Ball): void {
   ctx.clip()
   ctx.translate(x, y)
   ctx.rotate(b.angle)
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.4)'
-  ctx.fillRect(-r, -r * 0.18, r * 2, r * 0.36)
+  if (b.marble) {
+    // Glass marble: a white "cat's eye" swirl inside.
+    ctx.beginPath()
+    ctx.moveTo(-r, r * 0.1)
+    ctx.bezierCurveTo(-r * 0.3, -r * 0.7, r * 0.3, r * 0.7, r, -r * 0.1)
+    ctx.bezierCurveTo(r * 0.3, r * 0.35, -r * 0.3, -r * 0.35, -r, r * 0.1)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.75)'
+    ctx.fill()
+  } else {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.4)'
+    ctx.fillRect(-r, -r * 0.18, r * 2, r * 0.36)
+  }
   ctx.restore()
   // Light from the top-left, shadow toward the edge.
   const shade = ctx.createRadialGradient(x - r * 0.4, y - r * 0.45, r * 0.05, x, y, r)

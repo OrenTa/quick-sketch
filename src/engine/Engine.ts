@@ -41,6 +41,9 @@ import { HANDLE_SIZE, Renderer } from './renderer'
 import { BallToy } from './toys/balls'
 import { CannonGame } from './toys/cannonGame'
 import { PaddleGame } from './toys/paddleGame'
+import { MarbleRun } from './toys/marbles'
+import { LaserPointer } from './toys/laser'
+import { instrumentFor, itemLength, noteFrequency, type Instrument } from './toys/music'
 import { ClearAnimation } from './toys/clearAnimation'
 import { DropAnimation } from './toys/dropAnimation'
 import type { ToyHost } from './toys/host'
@@ -122,6 +125,9 @@ export interface EngineHooks {
   ballSound?: { bounce(intensity: number, pitch: number): void }
   /** Cannon toy sounds: firing and a bomb blowing something up. */
   cannonSound?: { fire(): void; boom(): void }
+  /** Musical lines: balls hitting drawn items play notes. */
+  isMusical?(): boolean
+  noteSound?: { play(freq: number, intensity: number, instrument: Instrument): void }
   /** Sound played while a curve draws itself (driven by the pen tip's speed). */
   revealSound?: {
     start(): void
@@ -259,6 +265,8 @@ export class Engine {
   private clearFx: ClearAnimation
   private cannonGame: CannonGame
   private paddleGame: PaddleGame
+  private marbles: MarbleRun
+  private laser: LaserPointer
   /** Box whose connection dots are showing (pointer is on or near it). */
   private hoverNodeId: string | null = null
   private selected = new Set<string>()
@@ -303,7 +311,15 @@ export class Engine {
       ...host,
       nextBounce: () => hooks.getBallBounce?.(),
       bounceSound: (intensity, pitch) => hooks.ballSound?.bounce(intensity, pitch),
+      musical: () => hooks.isMusical?.() ?? false,
+      note: (item, intensity) => hooks.noteSound?.play(noteFrequency(itemLength(item)), intensity, instrumentFor(item.color)),
     })
+    this.marbles = new MarbleRun({
+      ...host,
+      toolActive: () => this.tool === 'marble',
+      spawn: (x, y, o) => this.balls.spawn(x, y, o),
+    })
+    this.laser = new LaserPointer(host)
     this.drop = new DropAnimation({
       ...host,
       selected: () => this.selected,
@@ -414,6 +430,7 @@ export class Engine {
     if (tool !== 'select') this.setSelection([])
     this.cannonGame.toolChanged(tool === 'cannon', !this.busy)
     this.paddleGame.toolChanged(tool === 'paddle')
+    if (tool !== 'laser') this.laser.clear()
     this.updateCursor()
   }
 
@@ -574,6 +591,8 @@ export class Engine {
     this.clearFx.cancel()
     this.cannonGame.reset()
     this.paddleGame.reset()
+    this.marbles.clear()
+    this.laser.clear()
     this.drop.cancel()
     this.camera = camera ?? { x: this.width / 2, y: this.height / 2, zoom: 1 }
     // Free the previous sketch's pictures and start loading this one's (off-screen ones too,
@@ -1077,6 +1096,7 @@ export class Engine {
       this.lineDrag !== null ||
       this.iconDrag !== null ||
       this.balls.holding ||
+      this.marbles.dragging ||
       this.cannonGame.isAiming
     )
   }
@@ -1196,6 +1216,18 @@ export class Engine {
       return
     }
 
+    if (this.tool === 'laser') {
+      this.laser.down(e.pointerId, wx, wy, performance.now())
+      this.canvas.setPointerCapture(e.pointerId)
+      return
+    }
+
+    if (this.tool === 'marble' && this.marbles.pointerDown(e.pointerId, sx, sy)) {
+      this.canvas.setPointerCapture(e.pointerId)
+      this.updateCursor()
+      return
+    }
+
     if (this.tool === 'eraser') {
       this.erasing = { pointerId: e.pointerId, ids: new Set(), last: [wx, wy] }
       this.canvas.setPointerCapture(e.pointerId)
@@ -1256,6 +1288,16 @@ export class Engine {
     }
     if (this.tool === 'cannon' && this.cannonGame.pointerMove(e.pointerId, ...this.local(e))) return
     if (this.tool === 'paddle' && !this.panning) this.paddleGame.pointerMove(screenToWorld(this.camera, ...this.local(e))[0])
+    if (this.tool === 'laser') {
+      this.requestRender() // the pointer dot follows the mouse
+      if (this.laser.move(e.pointerId, ...screenToWorld(this.camera, ...this.local(e)), performance.now())) return
+    }
+    if (this.tool === 'marble' && !this.draft) {
+      const was = this.marbles.wantsPointer
+      const used = this.marbles.pointerMove(e.pointerId, ...this.local(e))
+      if (was !== this.marbles.wantsPointer) this.updateCursor()
+      if (used) return
+    }
     if (this.balls.drag(e.pointerId, ...screenToWorld(this.camera, ...this.local(e)), e.timeStamp)) return
     if (this.flow && e.pointerId === this.flow.pointerId) {
       const [sx, sy] = this.local(e)
@@ -1411,6 +1453,11 @@ export class Engine {
     }
     if (this.cannonGame.pointerUp(e.pointerId)) return
     if (this.balls.release(e.pointerId, e.timeStamp)) return
+    if (this.laser.up(e.pointerId, performance.now())) return
+    if (this.marbles.pointerUp(e.pointerId)) {
+      this.updateCursor()
+      return
+    }
     if (this.draft && e.pointerId === this.draft.pointerId) {
       const { item } = this.draft
       this.draft = null
@@ -1419,6 +1466,11 @@ export class Engine {
         const extentPx = Math.hypot(item.x2 - item.x1, item.y2 - item.y1) * this.camera.zoom
         if (extentPx >= MIN_SHAPE_PX) this.scene.addItem(item)
         else this.requestRender() // clear the tiny draft
+      } else if (this.tool === 'marble' && this.isClickStroke(item)) {
+        // Marble run: a click (not a drag) places a spout instead of a dot.
+        const [x, y] = item.points[0]
+        this.marbles.addSpout(x, y, performance.now())
+        this.requestRender() // clear the draft
       } else {
         this.scene.addItem(this.tool === 'shapepen' ? this.autoCorrect(item) : item)
       }
@@ -1432,6 +1484,13 @@ export class Engine {
       this.committedDirty = true
       this.requestRender()
     }
+  }
+
+  /** A stroke that barely moved: a click rather than a drawing. */
+  private isClickStroke(stroke: StrokeItem): boolean {
+    const [x0, y0] = stroke.points[0]
+    const reach = stroke.points.reduce((m, [x, y]) => Math.max(m, Math.hypot(x - x0, y - y0)), 0)
+    return reach * this.camera.zoom < 5
   }
 
   /** Shape pen: replace a hand-drawn stroke with the clean shape it looks like (or keep it as drawn). */
@@ -1892,6 +1951,7 @@ export class Engine {
       // Esc clears the balls and bombs in flight.
       this.balls.clear()
       this.cannonGame.clearBombs()
+      this.laser.clear()
       this.requestRender()
     }
     if (this.tool === 'cannon' && !mod && !this.busy && this.cannonGame.keyDown(key, e.shiftKey)) {
@@ -2099,6 +2159,7 @@ export class Engine {
     const ghosts = this.clearFx.frame(now)
     this.cannonGame.step(now)
     this.paddleGame.step(now)
+    this.marbles.step(now)
     this.balls.step(now)
     let revealProgress: number | null = null
     if (this.reveal) {
@@ -2194,9 +2255,12 @@ export class Engine {
       balls: this.balls.balls,
       cannonGame: this.cannonGame.overlay(now),
       paddleGame: this.paddleGame.overlay(now),
+      ripples: this.balls.ripples(now).map((r) => ({ ...r, progress: (now - r.t) / 450 })),
+      spouts: this.marbles.overlay(now),
+      laser: this.tool === 'laser' || this.laser.animating ? this.laser.overlay(now, this.tool === 'laser' && !this.panning && !this.spaceDown ? this.hover : null) : null,
     })
     // Keep animating while anything moves.
-    if (revealProgress !== null || this.drop.active || this.clearFx.active || this.balls.animating || this.cannonGame.animating || this.paddleGame.animating) this.requestRender()
+    if (revealProgress !== null || this.drop.active || this.clearFx.active || this.balls.animating || this.cannonGame.animating || this.paddleGame.animating || this.marbles.animating || this.laser.animating) this.requestRender()
   }
 
   /** Alignment guides as screen-space segments, a little longer than the items they connect. */
@@ -2324,6 +2388,10 @@ export class Engine {
         return this.cannonGame.wantsPointer ? 'pointer' : 'crosshair'
       case 'paddle':
         return 'ew-resize'
+      case 'laser':
+        return 'none' // the renderer draws the red dot instead
+      case 'marble':
+        return this.marbles.wantsPointer ? 'grab' : 'crosshair'
       default:
         return 'crosshair'
     }

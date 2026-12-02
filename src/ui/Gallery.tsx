@@ -26,6 +26,9 @@ export function Gallery({ manager, onOpenFile }: Props) {
       <div className="gallery" role="dialog" aria-label="Sketches">
         <header>
           <h2>Sketches</h2>
+          <button className="text-btn open-file-btn welcome-btn" title="Open a fresh copy of the Welcome sketch" onClick={() => void manager.openWelcome()}>
+            <span>👋 Welcome tour</span>
+          </button>
           <button className="text-btn open-file-btn" title="Open a sketch file (⌘⇧O)" onClick={onOpenFile}>
             <OpenFileIcon />
             <span>Open file…</span>

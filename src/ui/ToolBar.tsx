@@ -7,7 +7,8 @@ import { IconMenu } from './IconMenu'
 import { ExportMenu } from './ExportMenu'
 import type { StyleChange } from '../engine/Engine'
 import type { Tool } from '../engine/types'
-import { ArrowIcon, BallIcon, CannonIcon, PaddleIcon, ClearIcon, DropIcon, FillIcon, CopyAreaIcon, EllipseIcon, EraserIcon, LineIcon, PenIcon, RectIcon, ShapePenIcon, SelectIcon, TextIcon } from './icons'
+import { PLAY_TOOLS, PlayMenu } from './PlayMenu'
+import { ArrowIcon, FillIcon, CopyAreaIcon, EllipseIcon, EraserIcon, LaserIcon, LineIcon, PenIcon, RectIcon, ShapePenIcon, SelectIcon, TextIcon } from './icons'
 
 const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Element }[] = [
   { tool: 'select', label: 'Select', key: 'V', icon: SelectIcon },
@@ -19,15 +20,13 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Ele
   { tool: 'ellipse', label: 'Ellipse', key: 'O', icon: EllipseIcon },
   { tool: 'text', label: 'Text', key: 'T', icon: TextIcon },
   { tool: 'fill', label: 'Fill — click inside a closed shape to color it (again to remove)', key: 'I', icon: FillIcon },
-  { tool: 'ball', label: 'Bouncy ball — click to drop, drag to throw', key: 'G', icon: BallIcon },
-  { tool: 'cannon', label: 'Cannon — place it, drag from it to aim, click it to fire', key: 'K', icon: CannonIcon },
-  { tool: 'paddle', label: 'Paddle game — move with the mouse or ← →, Space launches the ball to pop your drawing', key: 'J', icon: PaddleIcon },
   { tool: 'eraser', label: 'Eraser', key: 'E', icon: EraserIcon },
+  { tool: 'laser', label: 'Laser pointer — point things out; the red ink fades away by itself', key: 'P', icon: LaserIcon },
 ]
 
 /** Tool shortcut keys (lowercase) → tool. */
 export const TOOL_KEYS: Record<string, Tool> = {
-  ...Object.fromEntries(TOOLS.map((t) => [t.key.toLowerCase(), t.tool])),
+  ...Object.fromEntries([...TOOLS, ...PLAY_TOOLS].map((t) => [t.key.toLowerCase(), t.tool])),
   f: 'node',
   u: 'icon',
 }
@@ -65,12 +64,7 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onO
       <FlowMenu />
       <IconMenu />
       <CurvesMenu onAdd={onAddCurve} />
-      <button title="Gravity — drop everything on screen (or the selection) so it stacks up (D)" onClick={onDrop}>
-        <DropIcon />
-      </button>
-      <button title="Clear screen — wipes the drawing in a surprise way; ⌘Z brings it back (X)" onClick={onClear}>
-        <ClearIcon />
-      </button>
+      <PlayMenu onDrop={onDrop} onClear={onClear} />
 
       <div className="sep" />
 

@@ -20,6 +20,8 @@ export interface Segment {
   by: number
   /** Half the line's thickness: the ball touches when center distance < r + thick. */
   thick: number
+  /** Id of the drawing item this segment belongs to (for musical lines). */
+  owner?: string
 }
 
 export interface Ball {
@@ -36,6 +38,10 @@ export interface Ball {
   held: boolean
   /** Bounciness: fraction of the approach speed kept after a bounce (0 = dead, ~1 = super ball). */
   bounce: number
+  /** Fraction of along-the-surface speed kept after one second of rolling (absent = rubber ball). Marbles roll far. */
+  roll?: number
+  /** Drawn as a glass marble instead of a rubber ball. */
+  marble?: boolean
 }
 
 /** Default fraction of the approach speed kept after a bounce (a rubber ball). */
@@ -155,8 +161,8 @@ export interface StepOptions {
   gravity: number
   /** Below this approach speed a contact doesn't bounce (lets balls settle instead of jittering). */
   settleSpeed: number
-  /** Called for each real impact with the approach speed (world units / s). */
-  onImpact?(ball: Ball, speed: number): void
+  /** Called for each real impact with the approach speed (world units / s) and the segment hit (none for ball–ball). */
+  onImpact?(ball: Ball, speed: number, seg?: Segment): void
 }
 
 export class PhysicsWorld {
@@ -272,10 +278,10 @@ export class PhysicsWorld {
     const approach = -vn
     const impact = approach > opts.settleSpeed
     const bounce = impact ? b.bounce : 0
-    const keep = Math.pow(ROLLING_KEEP_PER_SECOND, dt) * (impact ? 1 - IMPACT_FRICTION : 1)
+    const keep = Math.pow(b.roll ?? ROLLING_KEEP_PER_SECOND, dt) * (impact ? 1 - IMPACT_FRICTION : 1)
     b.vx = tx * keep - vn * bounce * nx
     b.vy = ty * keep - vn * bounce * ny
-    if (impact) opts.onImpact?.(b, approach)
+    if (impact) opts.onImpact?.(b, approach, s)
   }
 
   private collideBalls(opts: StepOptions): void {

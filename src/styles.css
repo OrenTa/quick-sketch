@@ -722,3 +722,31 @@ textarea {
   font-weight: 800;
   min-width: 32px;
 }
+
+/* Play drawer */
+.menu.play-menu {
+  width: 310px;
+}
+.menu.play-menu button kbd {
+  margin-left: auto;
+}
+.menu-sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border);
+}
+.play-menu .menu-check {
+  gap: 10px;
+}
+.play-menu .menu-check svg {
+  flex: none;
+}
+.play-menu .menu-check-plain {
+  border-top: none;
+  margin-top: 0;
+  padding-top: 0;
+  font-size: 12px;
+}
+.gallery header .welcome-btn + .open-file-btn {
+  margin-left: 0;
+}

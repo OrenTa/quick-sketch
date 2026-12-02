@@ -4,7 +4,7 @@ Local, offline sketching app: infinite canvas for quick sketches with a mouse or
 Runs in the browser (Vite + React + TypeScript, Canvas 2D) and as a macOS desktop app (Tauri v2).
 Product spec: `SPEC.md`. User-facing docs and controls: `README.md`.
 
-_Last updated: 2026-11-10. Git tag `working-2026-11-05` marks the earlier fully working state._
+_Last updated: 2026-12-02. Git tag `working-2026-11-05` marks the earlier fully working state._
 
 ## Working features (all verified in a real browser)
 - **Drawing:** pen (perfect-freehand, pressure simulated from speed), line, arrow, rectangle, ellipse
@@ -31,6 +31,21 @@ _Last updated: 2026-11-10. Git tag `working-2026-11-05` marks the earlier fully 
 - **Flowcharts:** Box tool (F) — Step / Decision / Start-End boxes with wrapped text; hover dots to
   connect, drag to empty space or click a dot to add the next box; arrows stay attached (right-angle or
   straight), labels, re-attach by dragging an end.
+- **Play drawer (🎮, `ui/PlayMenu.tsx`):** toys live here, not on the main toolbar — balls, marble run, cannon, paddle,
+  gravity, clear show, Musical lines switch. Toolbar keys still work (`TOOL_KEYS` merges `PLAY_TOOLS`).
+- **Welcome sketch:** first launch (no sketches at all) opens a "Welcome" sketch built by `storage/welcome.ts`
+  (flowchart, handy keys, a marble-run course of ramps + bumpers + cup, a rose); gallery "👋 Welcome tour" adds a fresh copy
+  (`SketchManager.openWelcome`, then fit to content). Text counts as solid for balls, so keep the drop zone clear of text.
+- **Laser pointer (P):** `toys/laser.ts` — glowing red trail in world coords, holds 1.1 s after release then fades;
+  long trails melt from the tail; red dot cursor. Not saved, no undo. (P used to be a pen alias; B is the pen.)
+- **Marble run (M):** `toys/marbles.ts` — in this tool a drag draws a pen stroke (ramps), a click (< 5 px) places a
+  spout (max 6) that drops a marble every 0.52 s while the tool is active; drag a spout to move, click to remove.
+  Marbles are balls in the shared `BallToy` world (`spawn`, `marble: true`, low bounce, `roll` 0.8 = per-ball rolling
+  friction), capped at 110. Not saved.
+- **Musical lines:** `toys/music.ts` (pure: pentatonic `SCALE`, `itemLength` → `noteIndex`, color → `instrumentFor`) +
+  `audio/notes.ts` (`NoteSound`: marimba/bell/pluck/glass, compressor, voice cap). Physics segments carry `owner`
+  (item id); `BallToy.impact` plays a note (70 ms per-item gap) and pushes a colored ripple instead of the tock. Pref
+  `musicalLines` in the store (localStorage); muted with the 🔊 sounds toggle.
 - **Bouncy balls (G):** click to drop / drag to throw; gravity + bounces off every drawn item, ball–ball
   collisions, synthesized bounce sound; balls fall off the bottom of the view; Esc clears. Not saved.
   Per-ball bounciness: bottom "Next ball" bar (Clay/Tennis/Rubber/Super presets + slider, remembered).
@@ -69,7 +84,7 @@ _Last updated: 2026-11-10. Git tag `working-2026-11-05` marks the earlier fully 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (191: paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
+npm test               # vitest unit tests (199: music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}
@@ -112,7 +127,9 @@ Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `ca
       (exact capsule drop distance, touching clusters, bottom-up settle plan).
     - `cannonGame.ts` (`CannonGame`: cannon, aiming, bombs, planes, blasts, score) on `cannon.ts`
       (aim, launch, trajectory, swept bomb stepping, cannon fall, planes).
-    - `toyArt.ts` (drawings of the ball, cannon, plane, bomb, explosion).
+    - `toyArt.ts` (drawings of the ball/marble, cannon, plane, bomb, explosion).
+    - `marbles.ts` (`MarbleRun`: spouts; spawns into `BallToy`), `laser.ts` (`LaserPointer` + `drawLaser`),
+      `music.ts` (musical-lines note mapping).
     New toys should follow this pattern instead of adding fields to `Engine.ts`.
 - `src/storage/` — `sketchFile.ts` (save/open `.quicksketch` files), `db.ts` (IndexedDB via `idb`: `sketches` + lightweight `summaries` stores),
   `sketches.ts` (`SketchManager`: debounced autosave, thumbnails, open/new/rename/delete).

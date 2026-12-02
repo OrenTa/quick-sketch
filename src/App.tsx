@@ -17,6 +17,7 @@ import type { Rect } from './engine/types'
 import { BounceSound } from './audio/bounce'
 import { BoomSound } from './audio/boom'
 import { PencilSound } from './audio/pencil'
+import { NoteSound } from './audio/notes'
 import { SketchManager, useSketchStore } from './storage/sketches'
 import { PALETTE, useAppStore } from './store'
 import { CurvePanel } from './ui/CurvePanel'
@@ -49,6 +50,7 @@ export function App() {
   const [pencil] = useState(() => new PencilSound())
   const [bounce] = useState(() => new BounceSound())
   const [boom] = useState(() => new BoomSound())
+  const [notes] = useState(() => new NoteSound())
 
   useEffect(() => {
     let mgr: SketchManager | null = null
@@ -74,6 +76,8 @@ export function App() {
       revealSound: pencil,
       ballSound: bounce,
       cannonSound: boom,
+      isMusical: () => useAppStore.getState().musicalLines,
+      noteSound: notes,
     })
     mgr = new SketchManager(instance)
     setEngine(instance)
@@ -100,8 +104,9 @@ export function App() {
     pencil.enabled = pencilSoundOn
     bounce.enabled = pencilSoundOn
     boom.enabled = pencilSoundOn
+    notes.enabled = pencilSoundOn
     if (!pencilSoundOn) pencil.stop()
-  }, [pencil, bounce, boom, pencilSoundOn])
+  }, [pencil, bounce, boom, notes, pencilSoundOn])
 
   // Keyboard shortcuts on the canvas are off while the gallery is open.
   useEffect(() => {
@@ -353,7 +358,6 @@ export function App() {
 
       const key = e.key.toLowerCase()
       if (TOOL_KEYS[key]) s.setTool(TOOL_KEYS[key])
-      else if (key === 'p') s.setTool('pen')
       else if (key === 'd' && !e.shiftKey) engine?.dropItems()
       else if (key === 'x' && !e.shiftKey) clearScreen()
       else if (key === '[' || key === ']') {
@@ -416,6 +420,10 @@ export function App() {
         // While typing, the buttons show (and change) the text being typed.
         <TextBar engine={engine} editing={textEdit?.align === 'left' ? textEdit : null} />
       )}
+      {tool === 'marble' && !capturing && (
+        <div className="hint">Draw ramps and cups · click empty space for a marble spout · drag a spout to move it, click it to remove · Esc clears marbles</div>
+      )}
+      {tool === 'laser' && !capturing && <div className="hint">Laser pointer · draw to point things out — the red ink fades away by itself</div>}
       {tool === 'paddle' && !capturing && (
         <div className="hint">Move the paddle with the mouse or ← → · Space launches the ball · pop everything! · Esc ends</div>
       )}

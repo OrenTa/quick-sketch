@@ -6,6 +6,8 @@ import type { Ghost } from './toys/clearAnimation'
 import type { Ball } from './toys/physics'
 import { drawBall, drawCannonOverlay, type CannonOverlay } from './toys/toyArt'
 import { drawPaddleOverlay, type PaddleOverlay } from './toys/paddleArt'
+import { drawLaser, type LaserOverlay } from './toys/laser'
+import { drawSpouts, type SpoutArt } from './toys/marbles'
 import type { Affine } from './transform'
 import type { Camera, CurveItem, Rect, SceneItem } from './types'
 
@@ -45,6 +47,12 @@ export interface OverlayOptions {
   cannonGame?: CannonOverlay | null
   /** Paddle game: paddle, ball, pops, score (screen CSS px). */
   paddleGame?: PaddleOverlay | null
+  /** Rings where a ball played a musical line (world units); `progress` 0 → 1 as it fades. */
+  ripples?: readonly { x: number; y: number; r: number; color: string; progress: number }[]
+  /** Marble-run spouts (screen CSS px). */
+  spouts?: readonly SpoutArt[] | null
+  /** Laser pointer trails and dot (screen CSS px). */
+  laser?: LaserOverlay | null
   /** Extra items drawn as-is on top (flowchart drafts, connectors re-routed during a move). */
   extras?: readonly SceneItem[]
   /** Connection dots on a hovered box (screen px); `active` is the one under the pointer (-1 = none). */
@@ -166,6 +174,18 @@ export class Renderer {
       this.applyCamera(ctx, cam)
       for (const item of o.extras) drawItem(ctx, item, buildItemGeometry(item))
     }
+    if (o.ripples?.length) {
+      this.applyCamera(ctx, cam)
+      for (const r of o.ripples) {
+        ctx.beginPath()
+        ctx.arc(r.x, r.y, r.r * (0.35 + 0.65 * r.progress), 0, Math.PI * 2)
+        ctx.strokeStyle = r.color
+        ctx.globalAlpha = 0.6 * (1 - r.progress)
+        ctx.lineWidth = 2.5 / cam.zoom
+        ctx.stroke()
+      }
+      ctx.globalAlpha = 1
+    }
     if (o.balls?.length) {
       this.applyCamera(ctx, cam)
       for (const b of o.balls) drawBall(ctx, b)
@@ -237,6 +257,8 @@ export class Renderer {
     }
     if (o.cannonGame) drawCannonOverlay(ctx, o.cannonGame)
     if (o.paddleGame) drawPaddleOverlay(ctx, o.paddleGame)
+    if (o.spouts?.length) drawSpouts(ctx, o.spouts)
+    if (o.laser) drawLaser(ctx, o.laser)
     if (o.marquee) {
       const r = o.marquee
       ctx.fillStyle = 'rgba(25, 113, 194, 0.08)'

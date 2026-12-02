@@ -370,3 +370,40 @@ export const AlignCenterYIcon = () => (
     <rect x="14" y="8" width="4" height="8" rx="1" />
   </Icon>
 )
+
+/* Play drawer: a game controller. */
+export const GameIcon = () => (
+  <Icon>
+    <path d="M6 7h12a4 4 0 0 1 3.9 4.9l-1.1 5a2.5 2.5 0 0 1-4.3 1.2L14.4 16H9.6l-2.1 2.1a2.5 2.5 0 0 1-4.3-1.2l-1.1-5A4 4 0 0 1 6 7z" />
+    <path d="M7 10.5v3M5.5 12h3" />
+    <circle cx="16" cy="11" r="0.6" fill="currentColor" />
+    <circle cx="17.5" cy="13" r="0.6" fill="currentColor" />
+  </Icon>
+)
+
+/* Marble run: a hopper dropping a marble onto a ramp. */
+export const MarbleIcon = () => (
+  <Icon>
+    <path d="M4 3h8l-3 4v2H7V7z" />
+    <circle cx="8" cy="13" r="2" />
+    <path d="M3 17l18 4" />
+  </Icon>
+)
+
+/* Laser pointer: a glowing dot with a short fading trail. */
+export const LaserIcon = () => (
+  <Icon>
+    <path d="M3 18c3-1 4-6 8-7" strokeDasharray="2 2.5" />
+    <circle cx="16" cy="9" r="2.5" fill="currentColor" />
+    <path d="M16 3v1.5M21.5 9H20M19.9 5.1l-1 1M19.9 12.9l-1-1" />
+  </Icon>
+)
+
+/* Musical lines: a note. */
+export const MusicIcon = () => (
+  <Icon>
+    <path d="M9 18V5l11-2v13" />
+    <circle cx="6.5" cy="18" r="2.5" />
+    <circle cx="17.5" cy="16" r="2.5" />
+  </Icon>
+)

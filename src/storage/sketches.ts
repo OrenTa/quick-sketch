@@ -5,6 +5,7 @@ import { canvasToBlob, renderToCanvas } from '../engine/export'
 import { ensureImagesLoaded, imageRegistry } from '../engine/images'
 import type { SceneItem } from '../engine/types'
 import type { OpenedSketch } from './sketchFile'
+import { buildWelcomeItems } from './welcome'
 import {
   FORMAT_VERSION,
   collectUnusedAssets,
@@ -109,7 +110,14 @@ export class SketchManager {
     const doc = (lastId && (await loadSketch(lastId))) || (summaries[0] && (await loadSketch(summaries[0].id)))
     if (this.disposed) return
     if (doc) this.apply(doc)
+    else if (summaries.length === 0) await this.openWelcome() // first launch
     else await this.createNew()
+  }
+
+  /** Add a fresh copy of the Welcome sketch and open it, zoomed to fit. */
+  async openWelcome(): Promise<void> {
+    await this.importSketch({ name: 'Welcome', items: buildWelcomeItems(), assets: [], skipped: 0 })
+    this.engine.fitToContent()
   }
 
   /** Stop reacting to the engine (it is being destroyed). Pending changes are flushed first. */

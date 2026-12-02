@@ -46,6 +46,7 @@ const PENCIL_SOUND_KEY = 'quick-sketch:pencil-sound'
 const BALL_BOUNCE_KEY = 'quick-sketch:ball-bounce'
 const TEXT_SIZE_KEY = 'quick-sketch:text-size'
 const TEXT_BOLD_KEY = 'quick-sketch:text-bold'
+const MUSICAL_KEY = 'quick-sketch:musical-lines'
 
 /** One-click bounciness presets for the ball tool (fraction of speed kept per bounce). */
 export const BALL_BOUNCES = [
@@ -102,6 +103,9 @@ interface AppState extends EngineState {
   /** Pencil sound while curves draw themselves. Remembered in this browser. */
   pencilSound: boolean
   setPencilSound(v: boolean): void
+  /** Balls and marbles play a note when they hit a drawn line. Remembered in this browser. */
+  musicalLines: boolean
+  setMusicalLines(v: boolean): void
   /** Bounciness of the next dropped ball. Remembered in this browser. */
   ballBounce: number
   setBallBounce(v: number): void
@@ -170,6 +174,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ pencilSound })
   },
   setCurveRainbow: (curveRainbow) => set({ curveRainbow }),
+  musicalLines: readPref(MUSICAL_KEY, false),
+  setMusicalLines: (musicalLines) => {
+    writePref(MUSICAL_KEY, musicalLines)
+    set({ musicalLines })
+  },
   exportTransparent: false,
   setExportTransparent: (exportTransparent) => set({ exportTransparent }),
   setTool: (tool) => set({ tool }),
