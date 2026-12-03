@@ -240,6 +240,13 @@ export const StraightIcon = () => (
   </Icon>
 )
 
+export const CurvedIcon = () => (
+  <Icon>
+    <path d="M4 18C5 9 12 6 18 6" />
+    <path d="M14 3l4 3-3 4" />
+  </Icon>
+)
+
 export const BallIcon = () => (
   <Icon>
     <circle cx="14" cy="14" r="6" />

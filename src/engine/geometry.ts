@@ -2,6 +2,7 @@ import { fillContains } from './fill'
 import { curveGeometry, curveLineWidth } from './curves'
 import { flowLineWidth, polylineMidpoint } from './flow'
 import { lineWithHeads, shapeHeadLength, shapeHeads } from './heads'
+import { shapeLinePoints } from './lineRoute'
 import type { ConnectorItem, CurveItem, Rect, SceneItem, ShapeItem } from './types'
 
 type Vec = [number, number]
@@ -16,16 +17,10 @@ export function shapeSegments(item: ShapeItem): Segment[] {
     case 'line':
     case 'arrow': {
       const { start, end } = shapeHeads(item)
-      const parts = lineWithHeads(
-        [
-          [x1, y1],
-          [x2, y2],
-        ],
-        start,
-        end,
-        shapeHeadLength(item.size),
-      )
-      const segs: Segment[] = [[x1, y1, x2, y2]]
+      const pts = shapeLinePoints(item)
+      const parts = lineWithHeads(pts, start, end, shapeHeadLength(item.size))
+      const segs: Segment[] = []
+      for (let i = 1; i < pts.length; i++) segs.push([pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]])
       for (const poly of [...parts.open, ...parts.filled]) {
         for (let i = 1; i < poly.length; i++) segs.push([poly[i - 1][0], poly[i - 1][1], poly[i][0], poly[i][1]])
       }

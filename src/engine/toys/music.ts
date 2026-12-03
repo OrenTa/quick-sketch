@@ -1,3 +1,4 @@
+import { shapeLinePoints } from '../lineRoute'
 import type { SceneItem } from '../types'
 
 /**
@@ -31,7 +32,7 @@ export function itemLength(item: SceneItem): number {
     case 'shape': {
       const w = Math.abs(item.x2 - item.x1)
       const h = Math.abs(item.y2 - item.y1)
-      return item.shape === 'line' || item.shape === 'arrow' ? Math.hypot(w, h) : w + h
+      return item.shape === 'line' || item.shape === 'arrow' ? polylineLength(shapeLinePoints(item)) : w + h
     }
     case 'curve':
       return 2 * (item.rx + item.ry)

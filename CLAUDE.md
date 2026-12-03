@@ -71,6 +71,10 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
   ⌥ = free, ⇧ = 45°); blue ring shows the spot. Selecting one line/arrow shows draggable end handles (snap too).
   Selection bar **Start/End** pickers: none / arrow / triangle / bar / dot (`heads.ts`) for lines, arrows and
   flowchart connectors (`startHead`/`endHead`; absent = old look: arrow shape → open arrow at end, connector → triangle at end).
+- **Line shape (Straight / Curved / Broken):** selection-bar buttons for lines, arrows and flowchart connectors
+  (`Engine.setLineRoute`, one undo step). Shapes store `route?: 'curve' | 'elbow'` (absent = straight); the path comes
+  from `lineRoute.ts` `shapeLinePoints` (pure; cache re-checks the ends since the draft line is mutated in place) and
+  feeds drawing, hit tests, bounds, snapping, physics. Connectors: `routing: 'curve'` = cubic leaving each box side straight out.
 - **Alignment guides + glue:** while moving in Select, pink guide lines show when an edge/center of the moving items lines up with
   another item's edge/center (`guides.ts` `snapMove`, 6 screen px threshold, x/y independent); the move snaps exactly onto it. ⌥ = free.
 - **Clear screen (X / burst button):** removes every item in one undo step, then `toys/clearAnimation.ts` plays a random show
@@ -87,7 +91,7 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (202: highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
+npm test               # vitest unit tests (208: line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}

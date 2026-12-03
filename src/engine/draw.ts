@@ -3,6 +3,7 @@ import { flowLineWidth, nodeFontSize, nodeHeightForLines, nodeTextWidth, polylin
 import { arrowHeadSize } from './geometry'
 import { connectorHeads, lineWithHeads, shapeHeads, shapeHeadLength, strokeLineParts } from './heads'
 import { drawIcon } from './lineIcons'
+import { shapeLinePoints } from './lineRoute'
 import { fillShape } from './fill'
 import { imageRegistry } from './images'
 import { HIGHLIGHT_ALPHA, buildStrokePath } from './strokePath'
@@ -340,10 +341,7 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: SceneItem, geom: G
         strokeLineParts(
           ctx,
           lineWithHeads(
-            [
-              [item.x1, item.y1],
-              [item.x2, item.y2],
-            ],
+            shapeLinePoints(item),
             start,
             end,
             shapeHeadLength(item.size),

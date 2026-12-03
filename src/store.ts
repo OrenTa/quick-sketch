@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { EngineState } from './engine/Engine'
-import type { IconKind, NodeShape, Tool } from './engine/types'
+import type { IconKind, LineRoute, NodeShape, Tool } from './engine/types'
 
 export const BRUSH_SIZES = [
   { label: 'Hairline', value: 2 },
@@ -119,8 +119,8 @@ interface AppState extends EngineState {
   nodeShape: NodeShape
   setNodeShape(shape: NodeShape): void
   /** Routing for new flowchart arrows. */
-  connectorRouting: 'elbow' | 'straight'
-  setConnectorRouting(r: 'elbow' | 'straight'): void
+  connectorRouting: LineRoute
+  setConnectorRouting(r: LineRoute): void
   /** Pencil sound while curves draw themselves. Remembered in this browser. */
   pencilSound: boolean
   setPencilSound(v: boolean): void
@@ -157,7 +157,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   selectionCount: 0,
   selectedCurve: null,
   selectionHasNodes: false,
-  selectionHasConnectors: false,
+  selectionRoute: null,
   selectionFillable: false,
   selectionHeads: null,
   selectionText: null,

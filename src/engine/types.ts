@@ -20,6 +20,9 @@ export interface StrokeItem extends ItemBase {
 
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse'
 
+/** How a line, arrow or flowchart arrow runs between its ends. */
+export type LineRoute = 'straight' | 'curve' | 'elbow'
+
 /** What decorates one end of a line, arrow or connector. */
 export type LineHead = 'none' | 'arrow' | 'triangle' | 'bar' | 'dot'
 
@@ -38,6 +41,8 @@ export interface ShapeItem extends ItemBase {
   /** Line/arrow ends. Absent = the classic look: nothing at the start, an open arrowhead at the end of an 'arrow'. */
   startHead?: LineHead
   endHead?: LineHead
+  /** Line/arrow path between the ends. Absent = straight. */
+  route?: 'curve' | 'elbow'
 }
 
 /** Multi-line text anchored at its top-left corner. Width/height are measured on commit. */
@@ -118,7 +123,7 @@ export interface ConnectorItem extends ItemBase {
   type: 'connector'
   from: ConnectorEnd
   to: ConnectorEnd
-  routing: 'elbow' | 'straight'
+  routing: LineRoute
   points: [number, number][]
   label: string
   /** Measured label size in world units (0 when there is no label). */

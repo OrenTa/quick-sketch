@@ -34,6 +34,7 @@ import { imageAssetIds, imageRegistry } from './images'
 import { isTypingTarget } from './keys'
 import { shapeHeads } from './heads'
 import { DEFAULT_ICON_SIZE } from './lineIcons'
+import { shapeRoute } from './lineRoute'
 import { polygonSamples, recognizeShape } from './recognize'
 import { snapPoint, type SnapResult } from './snap'
 import { highlightWidth } from './strokePath'
@@ -61,6 +62,7 @@ import {
   type IconKind,
   type ImageItem,
   type LineHead,
+  type LineRoute,
   type NodeItem,
   type NodeShape,
   type Side,
@@ -81,7 +83,8 @@ export interface EngineState {
   selectedCurve: CurveItem | null
   /** What kinds of flowchart items are selected (drives the selection bar's flow buttons). */
   selectionHasNodes: boolean
-  selectionHasConnectors: boolean
+  /** Shared path of the selected lines/arrows (null = mixed); absent when none are selected. */
+  selectionRoute: { value: LineRoute | null } | null
   /** Some selected item has an inside that can be colored (box, rectangle, ellipse, icon, closed drawing). */
   selectionFillable: boolean
   /** Ends of the selected lines / arrows: each is the shared head, or null when they differ. Null when no line is selected. */
@@ -111,7 +114,7 @@ export interface EngineHooks {
   /** Size and weight for new text. */
   getTextStyle?(): { fontSize: number; bold: boolean }
   /** Shape for new boxes and routing for new arrows. */
-  getFlowStyle?(): { shape: NodeShape; routing: 'elbow' | 'straight' }
+  getFlowStyle?(): { shape: NodeShape; routing: LineRoute }
   /** Which icon the Icon tool places. */
   getIconKind?(): IconKind
   /** Bounciness (0–0.95) for the next ball dropped with the ball tool. */
@@ -844,12 +847,17 @@ export class Engine {
     if (changed.length) this.scene.updateItems(this.withConnectors(changed))
   }
 
-  /** Switch the selected arrows between right-angle and straight. */
-  setConnectorRouting(routing: 'elbow' | 'straight'): void {
+  /** Make the selected lines, arrows and flowchart arrows straight, curved or right-angled. One undo step. */
+  setLineRoute(route: LineRoute): void {
     if (this.busy) return
-    const changed = this.selectedItems()
-      .filter((i): i is ConnectorItem => i.type === 'connector' && i.routing !== routing)
-      .map((c) => ({ ...c, routing }))
+    const changed: SceneItem[] = []
+    for (const item of this.selectedItems()) {
+      if (item.type === 'connector' && item.routing !== route) changed.push({ ...item, routing: route })
+      else if (item.type === 'shape' && (item.shape === 'line' || item.shape === 'arrow') && shapeRoute(item) !== route) {
+        const { route: _old, ...rest } = item
+        changed.push(route === 'straight' ? rest : { ...rest, route })
+      }
+    }
     if (changed.length) this.scene.updateItems(this.withConnectors(changed))
   }
 
@@ -886,7 +894,7 @@ export class Engine {
     return set
   }
 
-  private flowStyle(): { shape: NodeShape; routing: 'elbow' | 'straight' } {
+  private flowStyle(): { shape: NodeShape; routing: LineRoute } {
     return this.hooks.getFlowStyle?.() ?? { shape: 'process', routing: 'elbow' }
   }
 
@@ -2295,11 +2303,23 @@ export class Engine {
       selectionCount: this.selected.size,
       selectedCurve: this.selectedCurve(),
       selectionHasNodes: this.selectedItems().some((i) => i.type === 'node'),
-      selectionHasConnectors: this.selectedItems().some((i) => i.type === 'connector'),
+      selectionRoute: this.selectionRoute(),
       selectionFillable: this.selectedItems().some((i) => this.canFillItem(i)),
       selectionHeads: this.selectionHeads(),
       selectionText: this.selectionText(),
     })
+  }
+
+  private selectionRoute(): { value: LineRoute | null } | null {
+    let value: LineRoute | null | undefined
+    for (const item of this.selectedItems()) {
+      let r: LineRoute | null = null
+      if (item.type === 'connector') r = item.routing
+      else if (item.type === 'shape' && (item.shape === 'line' || item.shape === 'arrow')) r = shapeRoute(item)
+      if (!r) continue
+      value = value === undefined ? r : value === r ? value : null
+    }
+    return value === undefined ? null : { value }
   }
 
   private selectionText(): { fontSize: number | null; bold: boolean | null } | null {

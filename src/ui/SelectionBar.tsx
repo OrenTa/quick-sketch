@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 import type { AlignEdge } from '../engine/align'
 import type { Engine } from '../engine/Engine'
+import type { LineRoute } from '../engine/types'
 import { FILL_PALETTE, useAppStore } from '../store'
 import { HeadPicker } from './HeadPicker'
 import { TextStyleButtons } from './TextBar'
@@ -13,6 +14,7 @@ import {
   AlignRightIcon,
   AlignTopIcon,
   BackIcon,
+  CurvedIcon,
   DuplicateIcon,
   ElbowIcon,
   FrontIcon,
@@ -20,6 +22,12 @@ import {
   TrashIcon,
 } from './icons'
 import { keepCanvasFocus } from './ToolBar'
+
+const ROUTES: { route: LineRoute; label: string; icon: () => JSX.Element }[] = [
+  { route: 'straight', label: 'Straight line', icon: StraightIcon },
+  { route: 'curve', label: 'Curved line', icon: CurvedIcon },
+  { route: 'elbow', label: 'Broken line (right angles)', icon: ElbowIcon },
+]
 
 const ALIGN: { edge: AlignEdge; label: string; keys: string; icon: () => JSX.Element }[] = [
   { edge: 'left', label: 'Align left', keys: '⌥A', icon: AlignLeftIcon },
@@ -33,7 +41,7 @@ const ALIGN: { edge: AlignEdge; label: string; keys: string; icon: () => JSX.Ele
 /** Actions for the current selection (top-right), plus box-shape / arrow-style buttons for flowcharts. */
 export function SelectionBar({ engine, count }: { engine: Engine; count: number }) {
   const hasNodes = useAppStore((s) => s.selectionHasNodes)
-  const hasConnectors = useAppStore((s) => s.selectionHasConnectors)
+  const route = useAppStore((s) => s.selectionRoute)
   const fillable = useAppStore((s) => s.selectionFillable)
   const heads = useAppStore((s) => s.selectionHeads)
   const text = useAppStore((s) => s.selectionText)
@@ -51,14 +59,13 @@ export function SelectionBar({ engine, count }: { engine: Engine; count: number 
           <div className="sep" />
         </>
       )}
-      {hasConnectors && (
+      {route && (
         <>
-          <button title="Right-angle arrows" onClick={() => engine.setConnectorRouting('elbow')}>
-            <ElbowIcon />
-          </button>
-          <button title="Straight arrows" onClick={() => engine.setConnectorRouting('straight')}>
-            <StraightIcon />
-          </button>
+          {ROUTES.map(({ route: r, label, icon: RouteIcon }) => (
+            <button key={r} className={route.value === r ? 'active' : ''} title={label} onClick={() => engine.setLineRoute(r)}>
+              <RouteIcon />
+            </button>
+          ))}
           <div className="sep" />
         </>
       )}

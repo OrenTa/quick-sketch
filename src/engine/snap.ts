@@ -1,5 +1,6 @@
 import { sidePoint, SIDES } from './flow'
 import { shapeSegments } from './geometry'
+import { shapeLinePoints } from './lineRoute'
 import { itemColliders } from './toys/physics'
 import type { SceneItem } from './types'
 
@@ -72,7 +73,8 @@ export function snapTargets(item: SceneItem): { keys: Pt[]; segs: Seg[] } | null
     case 'shape': {
       const { x1, y1, x2, y2 } = item
       if (item.shape === 'line' || item.shape === 'arrow') {
-        return { keys: [[x1, y1], [x2, y2], [(x1 + x2) / 2, (y1 + y2) / 2]], segs: [[x1, y1, x2, y2]] }
+        const pts = shapeLinePoints(item)
+        return { keys: [[x1, y1], [x2, y2], polyMid(pts)], segs: polySegs(pts) }
       }
       const x = Math.min(x1, x2)
       const y = Math.min(y1, y2)

@@ -1,3 +1,4 @@
+import { connectorCurve } from './lineRoute'
 import { scaleBySize } from './sizeScale'
 import type { ConnectorEnd, ConnectorItem, NodeItem, NodeShape, SceneItem, Side } from './types'
 
@@ -169,7 +170,12 @@ export function resolveEnd(end: ConnectorEnd, lookup: (id: string) => NodeItem |
 export function rerouteConnector(conn: ConnectorItem, lookup: (id: string) => NodeItem | undefined): ConnectorItem {
   const a = resolveEnd(conn.from, lookup)
   const b = resolveEnd(conn.to, lookup)
-  const points = conn.routing === 'elbow' ? routeElbow(a.pt, a.side, b.pt, b.side) : [a.pt, b.pt]
+  const points =
+    conn.routing === 'elbow'
+      ? routeElbow(a.pt, a.side, b.pt, b.side)
+      : conn.routing === 'curve'
+        ? connectorCurve(a.pt, a.side, b.pt, b.side)
+        : [a.pt, b.pt]
   return { ...conn, points }
 }
 
