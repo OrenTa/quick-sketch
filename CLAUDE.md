@@ -98,6 +98,12 @@ npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bu
 ```
 Rust is installed via rustup; in a fresh shell run `. "$HOME/.cargo/env"` if `cargo` isn't found.
 
+## Hosting
+Public repo `github.com/OrenTa/quick-sketch` (only `main` is pushed; `desktop-app` stays local). Every push to `main`
+runs `.github/workflows/pages.yml` (test + build) and deploys to https://orenta.github.io/quick-sketch/.
+`vite.config.ts` uses `base: './'` so the build works under that sub-path. Wiki/issues/projects are off;
+outside fork PRs need approval before Actions run. Each visitor's sketches live in their own browser (IndexedDB).
+
 ## Branches
 - `main` — the web app; **build every feature here first**.
 - `desktop-app` — `main` + the Tauri shell (`src-tauri/`). After a feature lands on `main`:
