@@ -44,7 +44,7 @@ function line(x1: number, y1: number, x2: number, y2: number, color: string, siz
 
 export function buildWelcomeItems(): SceneItem[] {
   // ---- left: what it is, a flowchart, handy keys ----
-  const title = text(-620, -370, 'Welcome to Quick Sketch ✏️', 40, { bold: true })
+  const title = text(-620, -370, "Welcome to Oren's Quick Sketch ✏️", 40, { bold: true })
   const intro = text(
     -620,
     -310,
