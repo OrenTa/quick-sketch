@@ -41,10 +41,10 @@ describe('marble run', () => {
     return { run, spawned }
   }
 
-  it('drops marbles from each spout at a steady pace, only while the tool is active', () => {
+  it('drops marbles from each spout slowly, one by one, only while the tool is active', () => {
     const { run, spawned } = setup()
     run.addSpout(100, 100, 0)
-    for (let t = 0; t <= 2000; t += 16) run.step(t)
+    for (let t = 0; t <= 5000; t += 16) run.step(t)
     expect(spawned.length).toBeGreaterThanOrEqual(3)
     expect(spawned.length).toBeLessThanOrEqual(5)
     expect(spawned[0]).toEqual([100, 100])

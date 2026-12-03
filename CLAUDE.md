@@ -41,10 +41,15 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
   (`SketchManager.openWelcome`, then fit to content). Text counts as solid for balls, so keep the drop zone clear of text.
 - **Laser pointer (P):** `toys/laser.ts` — glowing red trail in world coords, holds 1.1 s after release then fades;
   long trails melt from the tail; red dot cursor. Not saved, no undo. (P used to be a pen alias; B is the pen.)
-- **Marble run (M):** `toys/marbles.ts` — in this tool a drag draws a pen stroke (ramps), a click (< 5 px) places a
-  spout (max 6) that drops a marble every 0.52 s while the tool is active (spouts are cleared each time the tool is picked again); drag a spout to move, click to remove.
-  Marbles are balls in the shared `BallToy` world (`spawn`, `marble: true`, low bounce, `roll` 0.8 = per-ball rolling
-  friction), capped at 110. Not saved.
+- **Marble run (M):** `toys/marbles.ts` — in this tool a drag draws a pen stroke (ramps), a click (< 5 px) adds the part picked
+  in the bottom `MarbleBar` (store `marbleTool`): a spout (max 6, one marble every 1.4 s, cleared each time the tool is picked)
+  or a machine from `toys/marbleParts.ts` (max 12): **Elevator** (marbles in the foot opening get scooped one per bucket,
+  `carried` balls, tipped out over the top onto a chute; opens toward the view center; drag its head to resize), **Seesaw**
+  and **Wheel** (`Rotor`: rigid arms about a pivot, torque from ball impulses, seesaw limited ±0.38 rad). Machines are
+  physics `Body`s (`physics.ts`: moving segments with surface velocity + `push` reaction, fixed walls, `near` reject),
+  passed to `BallToy` via `host.bodies()`; only active/visible in the tool; stay across tool switches, gone on new sketch
+  or "Clear parts". Drag a part to move, click to remove. Marbles: balls in the shared `BallToy` world (`marble: true`,
+  low bounce, `roll` 0.8), capped at 110. Not saved.
 - **Musical lines:** `toys/music.ts` (pure: pentatonic `SCALE`, `itemLength` → `noteIndex`, color → `instrumentFor`) +
   `audio/notes.ts` (`NoteSound`: marimba/bell/pluck/glass, compressor, voice cap). Physics segments carry `owner`
   (item id); `BallToy.impact` plays a note (70 ms per-item gap) and pushes a colored ripple instead of the tock. Pref
@@ -94,7 +99,7 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (211: line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
+npm test               # vitest unit tests (215: marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}

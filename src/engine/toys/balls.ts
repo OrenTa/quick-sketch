@@ -1,5 +1,5 @@
 import { FrameClock, type ToyHost } from './host'
-import { PhysicsWorld, itemColliders, type Ball, type Segment } from './physics'
+import { PhysicsWorld, itemColliders, type Ball, type Body, type Segment } from './physics'
 import type { SceneItem } from '../types'
 
 // In screen pixels (converted to world units with the current zoom).
@@ -27,6 +27,8 @@ export interface BallHost extends ToyHost {
   musical?(): boolean
   /** Musical lines: a ball hit `item` this hard (0–1). */
   note?(item: SceneItem, intensity: number): void
+  /** Moving parts the balls also hit (marble-run machines). */
+  bodies?(): readonly Body[]
 }
 
 /** An expanding ring where a ball rang a musical line (world units; `t` = performance.now()). */
@@ -75,7 +77,7 @@ export class BallToy {
   }
 
   get animating(): boolean {
-    return this.world.balls.length > 0 || this.rippleList.length > 0
+    return this.world.balls.length > 0 || this.rippleList.length > 0 || (this.host.bodies?.().length ?? 0) > 0
   }
 
   /** Note ripples still showing. */
@@ -182,6 +184,7 @@ export class BallToy {
       this.world.setColliders(items.flatMap((i) => itemColliders(i).map((seg) => ({ ...seg, owner: i.id }))))
       this.collidersDirty = false
     }
+    this.world.bodies = this.host.bodies?.() ?? []
     const zoom = this.host.camera().zoom
     const opts = {
       gravity: GRAVITY_PX / zoom,
@@ -192,7 +195,7 @@ export class BallToy {
     for (let i = 0; i < steps; i++) this.world.step(dt / steps, opts)
     const view = this.host.view()
     const margin = view.maxX - view.minX
-    this.world.removeWhere((b) => !b.held && (b.y - b.r > view.maxY || b.x < view.minX - margin || b.x > view.maxX + margin))
+    this.world.removeWhere((b) => !b.held && !b.carried && (b.y - b.r > view.maxY || b.x < view.minX - margin || b.x > view.maxX + margin))
   }
 
   private impact(b: Ball, speed: number, zoom: number, seg?: Segment): void {

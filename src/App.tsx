@@ -29,6 +29,7 @@ import { TextEditor } from './ui/TextEditor'
 import { TextBar } from './ui/TextBar'
 import { TOOL_KEYS, ToolBar, keepCanvasFocus } from './ui/ToolBar'
 import { BallBar } from './ui/BallBar'
+import { MarbleBar } from './ui/MarbleBar'
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -72,6 +73,7 @@ export function App() {
       },
       getIconKind: () => useAppStore.getState().iconKind,
       getBallBounce: () => useAppStore.getState().ballBounce,
+      getMarbleTool: () => useAppStore.getState().marbleTool,
       onDocumentChange: (kind) => mgr?.markDirty(kind),
       revealSound: pencil,
       ballSound: bounce,
@@ -424,8 +426,9 @@ export function App() {
         <TextBar engine={engine} editing={textEdit?.align === 'left' ? textEdit : null} />
       )}
       {tool === 'marble' && !capturing && (
-        <div className="hint">Draw ramps and cups · click empty space for a marble spout · drag a spout to move it, click it to remove · Esc clears marbles</div>
+        <div className="hint">Drag to draw ramps and cups · click empty space to add the part picked below · drag a part to move it, click it to remove · Esc clears marbles</div>
       )}
+      {engine && tool === 'marble' && !capturing && !galleryOpen && <MarbleBar engine={engine} />}
       {tool === 'laser' && !capturing && <div className="hint">Laser pointer · draw to point things out — the red ink fades away by itself</div>}
       {tool === 'paddle' && !capturing && (
         <div className="hint">Move the paddle with the mouse or ← → · Space launches the ball · pop everything! · Esc ends</div>

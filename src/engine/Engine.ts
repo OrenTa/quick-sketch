@@ -43,7 +43,7 @@ import { HANDLE_SIZE, Renderer } from './renderer'
 import { BallToy } from './toys/balls'
 import { CannonGame } from './toys/cannonGame'
 import { PaddleGame } from './toys/paddleGame'
-import { MarbleRun } from './toys/marbles'
+import { MarbleRun, type MarbleTool } from './toys/marbles'
 import { LaserPointer } from './toys/laser'
 import { instrumentFor, itemLength, noteFrequency, type Instrument } from './toys/music'
 import { ClearAnimation } from './toys/clearAnimation'
@@ -119,6 +119,8 @@ export interface EngineHooks {
   getIconKind?(): IconKind
   /** Bounciness (0–0.95) for the next ball dropped with the ball tool. */
   getBallBounce?(): number
+  /** What a click adds in the marble-run tool. */
+  getMarbleTool?(): MarbleTool
   onStateChange(state: EngineState): void
   onTextEdit(edit: TextEditState | null): void
   /** Ask the UI to switch tools (e.g. ⌘A switches to Select). */
@@ -317,6 +319,7 @@ export class Engine {
       bounceSound: (intensity, pitch) => hooks.ballSound?.bounce(intensity, pitch),
       musical: () => hooks.isMusical?.() ?? false,
       note: (item, intensity) => hooks.noteSound?.play(noteFrequency(itemLength(item)), intensity, instrumentFor(item.color)),
+      bodies: () => this.marbles.bodies(),
     })
     this.marbles = new MarbleRun({
       ...host,
@@ -430,8 +433,9 @@ export class Engine {
   // ---- public commands -------------------------------------------------------
 
   setTool(tool: Tool): void {
-    // Each marble run starts fresh: spouts from the last time are gone.
-    if (tool === 'marble' && this.tool !== 'marble') this.marbles.clear()
+    // Each marble run starts fresh: spouts from the last time are gone (machines stay).
+    if (tool === 'marble' && this.tool !== 'marble') this.marbles.clearSpouts()
+    if (tool !== 'marble' && this.tool === 'marble') this.marbles.toolLeft()
     this.tool = tool
     if (tool !== 'select') this.setSelection([])
     this.cannonGame.toolChanged(tool === 'cannon', !this.busy)
@@ -671,6 +675,11 @@ export class Engine {
   /** Can this item have an inside color? */
   private canFillItem(item: SceneItem): boolean {
     return item.type === 'icon' || canFill(item)
+  }
+
+  /** Remove every marble-run machine (elevators, seesaws, wheels). */
+  clearMarbleParts(): void {
+    this.marbles.clearParts()
   }
 
   /** Set the ends (arrowhead, bar, dot, …) of the selected lines, arrows and flowchart arrows. */
@@ -1502,7 +1511,7 @@ export class Engine {
       } else if (this.tool === 'marble' && this.isClickStroke(item)) {
         // Marble run: a click (not a drag) places a spout instead of a dot.
         const [x, y] = item.points[0]
-        this.marbles.addSpout(x, y, performance.now())
+        this.marbles.add(this.hooks.getMarbleTool?.() ?? 'spout', x, y, performance.now())
         this.requestRender() // clear the draft
       } else {
         this.scene.addItem(this.tool === 'shapepen' ? this.autoCorrect(item) : item)
@@ -2290,6 +2299,7 @@ export class Engine {
       paddleGame: this.paddleGame.overlay(now),
       ripples: this.balls.ripples(now).map((r) => ({ ...r, progress: (now - r.t) / 450 })),
       spouts: this.marbles.overlay(now),
+      marbleParts: this.marbles.partsArt(),
       laser: this.tool === 'laser' || this.laser.animating ? this.laser.overlay(now, this.tool === 'laser' && !this.panning && !this.spaceDown ? this.hover : null) : null,
     })
     // Keep animating while anything moves.
@@ -2436,7 +2446,7 @@ export class Engine {
       case 'laser':
         return 'none' // the renderer draws the red dot instead
       case 'marble':
-        return this.marbles.wantsPointer ? 'grab' : 'crosshair'
+        return this.marbles.wantsResize ? 'ns-resize' : this.marbles.wantsPointer ? 'grab' : 'crosshair'
       default:
         return 'crosshair'
     }

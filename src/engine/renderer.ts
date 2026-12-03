@@ -8,6 +8,7 @@ import { drawBall, drawCannonOverlay, type CannonOverlay } from './toys/toyArt'
 import { drawPaddleOverlay, type PaddleOverlay } from './toys/paddleArt'
 import { drawLaser, type LaserOverlay } from './toys/laser'
 import { drawSpouts, type SpoutArt } from './toys/marbles'
+import { drawParts, type MarblePart } from './toys/marbleParts'
 import type { Affine } from './transform'
 import type { Camera, CurveItem, Rect, SceneItem } from './types'
 
@@ -51,6 +52,8 @@ export interface OverlayOptions {
   ripples?: readonly { x: number; y: number; r: number; color: string; progress: number }[]
   /** Marble-run spouts (screen CSS px). */
   spouts?: readonly SpoutArt[] | null
+  /** Marble-run machines (world coordinates). */
+  marbleParts?: { parts: readonly MarblePart[]; hoverId: number | null } | null
   /** Laser pointer trails and dot (screen CSS px). */
   laser?: LaserOverlay | null
   /** Extra items drawn as-is on top (flowchart drafts, connectors re-routed during a move). */
@@ -185,6 +188,10 @@ export class Renderer {
         ctx.stroke()
       }
       ctx.globalAlpha = 1
+    }
+    if (o.marbleParts) {
+      this.applyCamera(ctx, cam)
+      drawParts(ctx, o.marbleParts.parts, cam.zoom, o.marbleParts.hoverId)
     }
     if (o.balls?.length) {
       this.applyCamera(ctx, cam)

@@ -42,6 +42,28 @@ export interface Ball {
   roll?: number
   /** Drawn as a glass marble instead of a rubber ball. */
   marble?: boolean
+  /** Moved by a machine (a marble-run elevator), not simulated. */
+  carried?: boolean
+}
+
+/**
+ * A moving part balls can hit (a seesaw plank, a wheel's spokes, an elevator). Each physics
+ * step it moves first, then balls collide with its segments as they are now: a ball takes on
+ * the surface's own speed at the contact, and the part feels the push back (`push`).
+ */
+export interface Body {
+  /** Advance the part by `dt` seconds (it may also pick up or let go of balls). */
+  step(dt: number, balls: Ball[], gravity: number): void
+  /** The part's moving outline in its current pose. */
+  segments(): readonly Segment[]
+  /** Parts of it that never move (walls, a stand): plain obstacles. */
+  fixedSegments?(): readonly Segment[]
+  /** Quick reject: could a ball at (x, y) with radius r touch this part at all? */
+  near?(x: number, y: number, r: number): boolean
+  /** Velocity of the part's surface at a point. */
+  velocityAt(x: number, y: number): [number, number]
+  /** A ball at (x, y) touching the part changed its own velocity by (dvx, dvy). */
+  push(x: number, y: number, dvx: number, dvy: number): void
 }
 
 /** Default fraction of the approach speed kept after a bounce (a rubber ball). */
@@ -168,6 +190,8 @@ export interface StepOptions {
 
 export class PhysicsWorld {
   balls: Ball[] = []
+  /** Moving parts (marble-run machines). */
+  bodies: readonly Body[] = []
   private segs: Segment[] = []
   private grid = new Map<number, number[]>()
   private maxThick = 0
@@ -210,13 +234,21 @@ export class PhysicsWorld {
 
   /** Advance the simulation by `dt` seconds (call with small steps, e.g. 1/480 s). */
   step(dt: number, opts: StepOptions): void {
+    for (const body of this.bodies) body.step(dt, this.balls, opts.gravity)
     for (const b of this.balls) {
-      if (b.held) continue
+      if (b.held || b.carried) continue
       b.vy += opts.gravity * dt
       b.x += b.vx * dt
       b.y += b.vy * dt
       // Two passes resolve corners where a ball touches two segments at once.
-      for (let pass = 0; pass < 2; pass++) this.collideWithSegments(b, dt, opts)
+      for (let pass = 0; pass < 2; pass++) {
+        this.collideWithSegments(b, dt, opts)
+        for (const body of this.bodies) {
+          if (body.near && !body.near(b.x, b.y, b.r)) continue
+          for (const s of body.segments()) this.resolve(b, s, dt, opts, body)
+          if (body.fixedSegments) for (const s of body.fixedSegments()) this.resolve(b, s, dt, opts)
+        }
+      }
       b.angle += (b.vx / b.r) * dt // roll: spin follows horizontal speed
     }
     this.collideBalls(opts)
@@ -242,7 +274,7 @@ export class PhysicsWorld {
     }
   }
 
-  private resolve(b: Ball, s: Segment, dt: number, opts: StepOptions): void {
+  private resolve(b: Ball, s: Segment, dt: number, opts: StepOptions, body?: Body): void {
     // Closest point on the segment to the ball's center.
     const dx = s.bx - s.ax
     const dy = s.by - s.ay
@@ -272,16 +304,23 @@ export class PhysicsWorld {
     b.x += nx * (minDist - dist)
     b.y += ny * (minDist - dist)
 
-    const vn = b.vx * nx + b.vy * ny // negative = moving into the surface
+    // Work in the surface's frame: a moving part carries the ball along with it.
+    const [svx, svy] = body ? body.velocityAt(px, py) : [0, 0]
+    const rvx = b.vx - svx
+    const rvy = b.vy - svy
+    const vn = rvx * nx + rvy * ny // negative = moving into the surface
     if (vn >= 0) return
-    const tx = b.vx - vn * nx // along-the-surface velocity
-    const ty = b.vy - vn * ny
+    const tx = rvx - vn * nx // along-the-surface velocity
+    const ty = rvy - vn * ny
     const approach = -vn
     const impact = approach > opts.settleSpeed
     const bounce = impact ? b.bounce : 0
     const keep = Math.pow(b.roll ?? ROLLING_KEEP_PER_SECOND, dt) * (impact ? 1 - IMPACT_FRICTION : 1)
-    b.vx = tx * keep - vn * bounce * nx
-    b.vy = ty * keep - vn * bounce * ny
+    const oldVx = b.vx
+    const oldVy = b.vy
+    b.vx = svx + tx * keep - vn * bounce * nx
+    b.vy = svy + ty * keep - vn * bounce * ny
+    body?.push(px, py, b.vx - oldVx, b.vy - oldVy)
     if (impact) opts.onImpact?.(b, approach, s)
   }
 
@@ -291,7 +330,7 @@ export class PhysicsWorld {
       for (let j = i + 1; j < balls.length; j++) {
         const a = balls[i]
         const c = balls[j]
-        if (a.held || c.held) continue
+        if (a.held || c.held || a.carried || c.carried) continue
         let nx = c.x - a.x
         let ny = c.y - a.y
         const dist = Math.hypot(nx, ny)

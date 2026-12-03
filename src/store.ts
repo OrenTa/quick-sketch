@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { EngineState } from './engine/Engine'
 import type { IconKind, LineRoute, NodeShape, Tool } from './engine/types'
+import type { MarbleTool } from './engine/toys/marbles'
 
 export const BRUSH_SIZES = [
   { label: 'Hairline', value: 2 },
@@ -127,6 +128,9 @@ interface AppState extends EngineState {
   /** Balls and marbles play a note when they hit a drawn line. Remembered in this browser. */
   musicalLines: boolean
   setMusicalLines(v: boolean): void
+  /** What a click adds in the marble-run tool. */
+  marbleTool: MarbleTool
+  setMarbleTool(v: MarbleTool): void
   /** Bounciness of the next dropped ball. Remembered in this browser. */
   ballBounce: number
   setBallBounce(v: number): void
@@ -181,6 +185,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setNodeShape: (nodeShape) => set({ nodeShape }),
   connectorRouting: 'elbow',
   setConnectorRouting: (connectorRouting) => set({ connectorRouting }),
+  marbleTool: 'spout',
+  setMarbleTool: (marbleTool) => set({ marbleTool }),
   ballBounce: readNumber(BALL_BOUNCE_KEY, 0.72),
   setBallBounce: (ballBounce) => {
     try {
