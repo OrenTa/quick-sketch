@@ -1,4 +1,4 @@
-import type { SceneItem } from './types'
+import type { SceneItem, ShapeItem } from './types'
 
 /** Axis-aligned affine transform (no rotation): x' = x * sx + tx, y' = y * sy + ty. */
 export interface Affine {
@@ -38,7 +38,13 @@ export function transformItem<T extends SceneItem>(item: T, m: Affine): T {
     case 'shape': {
       const [x1, y1] = applyAffine(m, item.x1, item.y1)
       const [x2, y2] = applyAffine(m, item.x2, item.y2)
-      return { ...item, x1, y1, x2, y2 }
+      // Mirroring (negative scale) mirrors the surface directions too.
+      const flip = (n: [number, number] | undefined): [number, number] | undefined =>
+        n && [n[0] * Math.sign(m.sx || 1), n[1] * Math.sign(m.sy || 1)]
+      const out: ShapeItem = { ...item, x1, y1, x2, y2 }
+      if (item.startNormal) out.startNormal = flip(item.startNormal)
+      if (item.endNormal) out.endNormal = flip(item.endNormal)
+      return out as T
     }
     case 'curve':
       return {

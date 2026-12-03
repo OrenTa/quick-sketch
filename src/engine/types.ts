@@ -43,6 +43,13 @@ export interface ShapeItem extends ItemBase {
   endHead?: LineHead
   /** Line/arrow path between the ends. Absent = straight. */
   route?: 'curve' | 'elbow'
+  /**
+   * Unit normal of the surface each end touches (box edge, circle, other line), pointing out of
+   * the surface toward the line. Curved / broken lines leave and arrive perpendicular to it.
+   * Absent = the end touches nothing.
+   */
+  startNormal?: [number, number]
+  endNormal?: [number, number]
 }
 
 /** Multi-line text anchored at its top-left corner. Width/height are measured on commit. */

@@ -36,7 +36,7 @@ import { shapeHeads } from './heads'
 import { DEFAULT_ICON_SIZE } from './lineIcons'
 import { shapeRoute } from './lineRoute'
 import { polygonSamples, recognizeShape } from './recognize'
-import { snapPoint, type SnapResult } from './snap'
+import { snapPoint, surfaceNormal, type SnapResult } from './snap'
 import { highlightWidth } from './strokePath'
 import { snapMove, type GuideLine } from './guides'
 import { HANDLE_SIZE, Renderer } from './renderer'
@@ -721,7 +721,24 @@ export class Engine {
   private draggedLine(): ShapeItem | null {
     const d = this.lineDrag
     if (!d) return null
-    return d.which === 'start' ? { ...d.item, x1: d.end[0], y1: d.end[1] } : { ...d.item, x2: d.end[0], y2: d.end[1] }
+    return this.withEndNormals(d.which === 'start' ? { ...d.item, x1: d.end[0], y1: d.end[1] } : { ...d.item, x2: d.end[0], y2: d.end[1] })
+  }
+
+  /**
+   * A line/arrow with the surface directions at its ends refreshed (what each end touches now),
+   * so curved and broken lines meet those surfaces at right angles. Other items pass through.
+   */
+  private withEndNormals(item: ShapeItem): ShapeItem {
+    if (item.shape !== 'line' && item.shape !== 'arrow') return item
+    const items = this.scene.getItems()
+    const tol = 1.5 / this.camera.zoom
+    const exclude = new Set([item.id])
+    const a: [number, number] = [item.x1, item.y1]
+    const b: [number, number] = [item.x2, item.y2]
+    const na = surfaceNormal(items, a, b, tol, exclude)
+    const nb = surfaceNormal(items, b, a, tol, exclude)
+    const { startNormal: _s, endNormal: _e, ...rest } = item
+    return { ...rest, ...(na ? { startNormal: na } : {}), ...(nb ? { endNormal: nb } : {}) }
   }
 
   /** The icon being placed (click = default size, drag = sized square), or null for a stray drag. */
@@ -854,7 +871,7 @@ export class Engine {
     for (const item of this.selectedItems()) {
       if (item.type === 'connector' && item.routing !== route) changed.push({ ...item, routing: route })
       else if (item.type === 'shape' && (item.shape === 'line' || item.shape === 'arrow') && shapeRoute(item) !== route) {
-        const { route: _old, ...rest } = item
+        const { route: _old, ...rest } = this.withEndNormals(item)
         changed.push(route === 'straight' ? rest : { ...rest, route })
       }
     }
@@ -1478,7 +1495,7 @@ export class Engine {
       this.snapHint = null
       if (item.type === 'shape') {
         const extentPx = Math.hypot(item.x2 - item.x1, item.y2 - item.y1) * this.camera.zoom
-        if (extentPx >= MIN_SHAPE_PX) this.scene.addItem(item)
+        if (extentPx >= MIN_SHAPE_PX) this.scene.addItem(this.withEndNormals(item))
         else this.requestRender() // clear the tiny draft
       } else if (this.tool === 'marble' && this.isClickStroke(item)) {
         // Marble run: a click (not a drag) places a spout instead of a dot.

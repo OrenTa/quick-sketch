@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { rerouteConnector } from './flow'
 import { itemHitTest, itemBounds } from './geometry'
-import { bowCurve, connectorCurve, shapeLinePoints } from './lineRoute'
+import { bowCurve, connectorCurve, perpendicularCurve, shapeLinePoints } from './lineRoute'
+import { surfaceNormal } from './snap'
 import type { ConnectorItem, NodeItem, ShapeItem } from './types'
 
 const line = (route?: ShapeItem['route']): ShapeItem => ({
@@ -70,5 +71,34 @@ describe('line routes', () => {
     expect(out.points.length).toBeGreaterThan(10)
     expect(out.points[0]).toEqual([100, 25])
     expect(out.points[out.points.length - 1][0]).toBeCloseTo(300)
+  })
+
+  it('surface normal points out of a box side, toward the other end', () => {
+    const rect: ShapeItem = { id: 'r', type: 'shape', shape: 'rect', color: '#000', size: 4, x1: 0, y1: 0, x2: 100, y2: 50 }
+    expect(surfaceNormal([rect], [50, 0], [50, -200], 1)).toEqual([expect.closeTo(0), -1])
+    expect(surfaceNormal([rect], [100, 25], [300, 300], 1)).toEqual([1, expect.closeTo(0)])
+    expect(surfaceNormal([rect], [400, 400], [0, 0], 1)).toEqual(null)
+    // Far side of a box: still points outward, so the line wraps round instead of crossing the box.
+    expect(surfaceNormal([rect], [100, 25], [-300, 25], 1)).toEqual([1, expect.closeTo(0)])
+  })
+
+  it('a curve between two surfaces leaves and arrives perpendicular', () => {
+    // From a box's right side (normal →) to another box's top (normal ↑): leaves going right, arrives going down.
+    const pts = perpendicularCurve([0, 0], [1, 0], [200, 200], [0, -1])
+    const [s0, s1] = [pts[0], pts[1]]
+    expect(Math.abs(s1[1] - s0[1])).toBeLessThan(Math.abs(s1[0] - s0[0]) * 0.2)
+    const [e0, e1] = [pts[pts.length - 2], pts[pts.length - 1]]
+    expect(Math.abs(e1[0] - e0[0])).toBeLessThan(Math.abs(e1[1] - e0[1]) * 0.2)
+    expect(e1[1] - e0[1]).toBeGreaterThan(0) // coming down into the top side
+  })
+
+  it('a curved line uses its stored end normals; broken lines enter at right angles', () => {
+    const base = { ...line('curve'), x2: 200, y2: 200, startNormal: [1, 0] as [number, number], endNormal: [0, -1] as [number, number] }
+    const pts = shapeLinePoints(base)
+    expect(pts[pts.length - 1][1] - pts[pts.length - 2][1]).toBeGreaterThan(0)
+    const elbow = shapeLinePoints({ ...base, route: 'elbow' })
+    const [p, q] = [elbow[elbow.length - 2], elbow[elbow.length - 1]]
+    expect(p[0]).toBeCloseTo(q[0]) // last leg vertical, into the top side
+    expect(q[1]).toBeGreaterThan(p[1])
   })
 })

@@ -157,3 +157,70 @@ export function snapPoint(items: readonly SceneItem[], p: Pt, radius: number, ex
   }
   return bestKey ?? bestEdge
 }
+
+/**
+ * Which way the outline faces where a line end touches it: the unit normal of the nearest outline
+ * at `p`, pointing out of a closed shape, or for an open line toward `toward` (the other end).
+ * At a corner the two sides' normals are averaged (a diagonal). Null when `p` touches nothing
+ * within `tol`.
+ */
+export function surfaceNormal(
+  items: readonly SceneItem[],
+  p: Pt,
+  toward: Pt,
+  tol: number,
+  exclude?: ReadonlySet<string>,
+): Pt | null {
+  const near: { d: number; n: Pt }[] = []
+  for (const item of items) {
+    if (exclude?.has(item.id)) continue
+    const t = snapTargets(item)
+    if (!t) continue
+    // Closed outlines (boxes, circles, icons…) face outward, so a line always meets them from
+    // outside; open lines face whichever way the other end lies.
+    const open = item.type === 'connector' || (item.type === 'shape' && (item.shape === 'line' || item.shape === 'arrow'))
+    const center = open ? null : segsCenter(t.segs)
+    for (const seg of t.segs) {
+      const [ax, ay, bx, by] = seg
+      const len = Math.hypot(bx - ax, by - ay)
+      if (len < 1e-9) continue
+      const q = nearestOnSegment(p[0], p[1], seg)
+      const d = Math.hypot(q[0] - p[0], q[1] - p[1])
+      if (d > tol) continue
+      let n: Pt = [-(by - ay) / len, (bx - ax) / len]
+      const [fx, fy] = center ? [q[0] - center[0], q[1] - center[1]] : [toward[0] - p[0], toward[1] - p[1]]
+      if (n[0] * fx + n[1] * fy < 0) n = [-n[0], -n[1]]
+      near.push({ d, n })
+    }
+  }
+  if (!near.length) return null
+  const best = Math.min(...near.map((s) => s.d))
+  let nx = 0
+  let ny = 0
+  const seen: Pt[] = []
+  for (const s of near) {
+    if (s.d > best + tol * 0.25) continue
+    // The same side can come from several segments (e.g. ellipse polygon): count each direction once.
+    if (seen.some((m) => Math.abs(m[0] - s.n[0]) < 1e-3 && Math.abs(m[1] - s.n[1]) < 1e-3)) continue
+    seen.push(s.n)
+    nx += s.n[0]
+    ny += s.n[1]
+  }
+  const len = Math.hypot(nx, ny)
+  return len < 1e-6 ? null : [nx / len, ny / len]
+}
+
+/** Middle of the bounding box of some segments. */
+function segsCenter(segs: readonly Seg[]): Pt {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const [ax, ay, bx, by] of segs) {
+    minX = Math.min(minX, ax, bx)
+    maxX = Math.max(maxX, ax, bx)
+    minY = Math.min(minY, ay, by)
+    maxY = Math.max(maxY, ay, by)
+  }
+  return [(minX + maxX) / 2, (minY + maxY) / 2]
+}

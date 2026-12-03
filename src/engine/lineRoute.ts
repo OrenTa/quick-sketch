@@ -59,15 +59,38 @@ export function connectorCurve(a: Pt, aSide: Side | null, b: Pt, bSide: Side | n
   return cubicPoints(a, ctrl(a, aSide, b), ctrl(b, bSide, a), b)
 }
 
-/** The route of a polyline between two free points. */
-export function routePoints(route: LineRoute, a: Pt, b: Pt): Pt[] {
+/**
+ * A curve that leaves `a` straight out along `na` and arrives at `b` coming straight in against
+ * `nb` (each a surface normal pointing out toward the line), so it meets both surfaces at right
+ * angles. An end without a normal just heads toward the other end. No normals at all: a gentle bow.
+ */
+export function perpendicularCurve(a: Pt, na: Pt | null, b: Pt, nb: Pt | null): Pt[] {
+  if (!na && !nb) return bowCurve(a, b)
+  const dist = Math.hypot(b[0] - a[0], b[1] - a[1])
+  if (dist < 1e-6) return [a, b]
+  const reach = Math.max(30, dist * 0.45)
+  const ctrl = (p: Pt, n: Pt | null, other: Pt): Pt =>
+    n ? [p[0] + n[0] * reach, p[1] + n[1] * reach] : [p[0] + (other[0] - p[0]) * 0.3, p[1] + (other[1] - p[1]) * 0.3]
+  return cubicPoints(a, ctrl(a, na, b), ctrl(b, nb, a), b)
+}
+
+/** The box side a surface normal points out of, when it is (nearly) horizontal or vertical. */
+export function normalSide(n: Pt | null | undefined): Side | null {
+  if (!n) return null
+  if (Math.abs(n[0]) > 0.9) return n[0] > 0 ? 'right' : 'left'
+  if (Math.abs(n[1]) > 0.9) return n[1] > 0 ? 'bottom' : 'top'
+  return null
+}
+
+/** The route of a polyline between two points, with the surface normals at its ends (if any). */
+export function routePoints(route: LineRoute, a: Pt, b: Pt, na: Pt | null = null, nb: Pt | null = null): Pt[] {
   switch (route) {
     case 'straight':
       return [a, b]
     case 'curve':
-      return bowCurve(a, b)
+      return perpendicularCurve(a, na, b, nb)
     case 'elbow':
-      return routeElbow(a, null, b, null)
+      return routeElbow(a, normalSide(na), b, normalSide(nb))
   }
 }
 
@@ -81,6 +104,8 @@ interface Cached {
   x2: number
   y2: number
   route: LineRoute
+  na: Pt | undefined
+  nb: Pt | undefined
   pts: Pt[]
 }
 
@@ -91,9 +116,11 @@ const cache = new WeakMap<ShapeItem, Cached>()
 export function shapeLinePoints(item: ShapeItem): Pt[] {
   const { x1, y1, x2, y2 } = item
   const route = shapeRoute(item)
+  const na = item.startNormal
+  const nb = item.endNormal
   const c = cache.get(item)
-  if (c && c.x1 === x1 && c.y1 === y1 && c.x2 === x2 && c.y2 === y2 && c.route === route) return c.pts
-  const pts = routePoints(route, [x1, y1], [x2, y2])
-  cache.set(item, { x1, y1, x2, y2, route, pts })
+  if (c && c.x1 === x1 && c.y1 === y1 && c.x2 === x2 && c.y2 === y2 && c.route === route && c.na === na && c.nb === nb) return c.pts
+  const pts = routePoints(route, [x1, y1], [x2, y2], na ?? null, nb ?? null)
+  cache.set(item, { x1, y1, x2, y2, route, na, nb, pts })
   return pts
 }
