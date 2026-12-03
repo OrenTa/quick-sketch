@@ -10,8 +10,9 @@ import type { Body } from './physics'
  * pen line (ramps, cups); a click on empty space adds the chosen part; drag a part to move it
  * (an elevator's head resizes it); click a part to take it away. The marbles are balls in the
  * shared ball world, so they also hit thrown balls and ring musical lines.
- * All of it is part of the moment, not the sketch (not saved), and only shows in this tool.
- * Spouts start fresh each time the tool is picked; machines stay until cleared or a new sketch.
+ * All of it is part of the moment, not the sketch (not saved). It keeps running while you use
+ * other tools (draw new ramps, …); a spout stops only when clicked away (in this tool), and
+ * everything goes with a new sketch.
  */
 
 const INTERVAL_MS = 1400
@@ -27,8 +28,11 @@ export const SPOUT_COLORS = ['#1971c2', '#e03131', '#2f9e44', '#f08c00', '#7048e
 export type MarbleTool = 'spout' | MarblePartKind
 
 export interface MarbleHost extends ToyHost {
+  /** Is the marble tool picked? (Only then can spouts and parts be added, moved or removed.) */
   toolActive(): boolean
   spawn(x: number, y: number, o: SpawnOptions): void
+  /** A bell rang: its note (index into the pentatonic SCALE) and how hard (0–1). */
+  ring?(note: number, intensity: number): void
 }
 
 export interface Spout {
@@ -82,12 +86,12 @@ export class MarbleRun {
   }
 
   get animating(): boolean {
-    return this.host.toolActive() && (this.spouts.length > 0 || this.parts.length > 0)
+    return this.spouts.length > 0 || this.parts.length > 0
   }
 
-  /** The moving parts the balls hit (none outside the tool). */
+  /** The moving parts the balls hit. */
   bodies(): readonly Body[] {
-    return this.host.toolActive() ? this.parts : []
+    return this.parts
   }
 
   /** Add what the bar has chosen at a world point. */
@@ -97,7 +101,7 @@ export class MarbleRun {
     const view = this.host.view()
     // Open toward the middle of the view, where the run usually is.
     const opensRight = wx < (view.minX + view.maxX) / 2
-    this.parts.push(makePart(kind, wx, wy, 1 / this.host.camera().zoom, opensRight))
+    this.parts.push(makePart(kind, wx, wy, 1 / this.host.camera().zoom, opensRight, { ring: (n, i) => this.host.ring?.(n, i) }))
     this.host.requestRender()
   }
 
@@ -191,9 +195,8 @@ export class MarbleRun {
     return true
   }
 
-  /** Let marbles out of every spout that is due. Spouts only run while the tool is active. */
+  /** Let marbles out of every spout that is due. Spouts keep running in every tool until clicked away. */
   step(now: number): void {
-    if (!this.host.toolActive()) return
     for (const s of this.spouts) {
       if (now < s.next) continue
       // Don't catch up after a pause (tool switch, hidden tab): one marble, then the normal pace.
@@ -212,9 +215,9 @@ export class MarbleRun {
     }
   }
 
-  /** Spouts to draw (screen px), or null outside the tool. */
+  /** Spouts to draw (screen px). */
   overlay(now: number): SpoutArt[] | null {
-    if (!this.host.toolActive() || this.spouts.length === 0) return null
+    if (this.spouts.length === 0) return null
     const cam = this.host.camera()
     const g = this.drag?.grab ?? this.hover
     return this.spouts.map((s) => {
@@ -224,16 +227,15 @@ export class MarbleRun {
     })
   }
 
-  /** Machines to draw (world coordinates), or null outside the tool. */
+  /** Machines to draw (world coordinates). */
   partsArt(): { parts: readonly MarblePart[]; hoverId: number | null } | null {
-    if (!this.host.toolActive() || this.parts.length === 0) return null
+    if (this.parts.length === 0) return null
     const g = this.drag?.grab ?? this.hover
     return { parts: this.parts, hoverId: g?.kind === 'part' ? g.part.id : null }
   }
 
-  /** The tool was put down: marbles riding an elevator drop where they are. */
+  /** The tool was put down: forget any half-done drag or hover (the run itself keeps going). */
   toolLeft(): void {
-    for (const p of this.parts) p.release()
     this.drag = null
     this.hover = null
   }

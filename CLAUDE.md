@@ -34,6 +34,9 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
 - **Flowcharts:** Box tool (F) — Step / Decision / Start-End boxes with wrapped text; hover dots to
   connect, drag to empty space or click a dot to add the next box; arrows stay attached (right-angle or
   straight), labels, re-attach by dragging an end.
+- **Toolbar groups (`ui/ToolGroup.tsx`):** Draw (pen/shape pen/highlighter/laser) and Shapes (line/arrow/rect/ellipse)
+  share one button each (shows the current/last tool, click opens the list); color and line width are one popover button each.
+  `ui/FastTooltips.tsx` replaces native `title` tooltips (moves title → `data-tip`, shows after 250 ms, instantly when moving along).
 - **Play drawer (🎮, `ui/PlayMenu.tsx`):** toys live here, not on the main toolbar — balls, marble run, cannon, paddle,
   gravity, clear show, Musical lines switch. Toolbar keys still work (`TOOL_KEYS` merges `PLAY_TOOLS`).
 - **Welcome sketch:** first launch (no sketches at all) opens a "Welcome" sketch built by `storage/welcome.ts`
@@ -42,14 +45,15 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
 - **Laser pointer (P):** `toys/laser.ts` — glowing red trail in world coords, holds 1.1 s after release then fades;
   long trails melt from the tail; red dot cursor. Not saved, no undo. (P used to be a pen alias; B is the pen.)
 - **Marble run (M):** `toys/marbles.ts` — in this tool a drag draws a pen stroke (ramps), a click (< 5 px) adds the part picked
-  in the bottom `MarbleBar` (store `marbleTool`): a spout (max 6, one marble every 1.4 s, cleared each time the tool is picked)
-  or a machine from `toys/marbleParts.ts` (max 12): **Elevator** (marbles in the foot opening get scooped one per bucket,
-  `carried` balls, tipped out over the top onto a chute; opens toward the view center; drag its head to resize), **Seesaw**
-  and **Wheel** (`Rotor`: rigid arms about a pivot, torque from ball impulses, seesaw limited ±0.38 rad). Machines are
-  physics `Body`s (`physics.ts`: moving segments with surface velocity + `push` reaction, fixed walls, `near` reject),
-  passed to `BallToy` via `host.bodies()`; only active/visible in the tool; stay across tool switches, gone on new sketch
-  or "Clear parts". Drag a part to move, click to remove. Marbles: balls in the shared `BallToy` world (`marble: true`,
-  low bounce, `roll` 0.8), capped at 110. Not saved.
+  in the bottom `MarbleBar` (store `marbleTool`): a spout (max 6, one marble every 1.4 s) or a machine from
+  `toys/marbleParts.ts` (max 12): **Elevator** (foot opening, one marble per bucket via `carried` balls, tipped out over the
+  top onto a chute; opens toward the view center; drag its head to resize), **Seesaw** / **Wheel** (`Rotor`: torque from
+  ball impulses), **Trampoline** (pad segment with `kick` = minimum launch speed off its top), **Bell** (rings
+  `NoteSound` 'bell' via `MarbleHost.ring`, each new bell its own SCALE note, swings), **Trapdoor** (tray tilted toward its
+  hinge with a 45° rim; counts resting marbles, opens at 3, shuts again). Machines are physics `Body`s (`physics.ts`: moving
+  segments with surface velocity + `push` reaction, fixed walls, `near` reject) given to `BallToy` via `host.bodies()`.
+  **The run keeps going in every tool** (user wants marbles to keep falling while drawing); adding/moving/removing only in
+  the marble tool: drag = move, click = remove; "Clear parts"; everything goes with a new sketch. Not saved.
 - **Musical lines:** `toys/music.ts` (pure: pentatonic `SCALE`, `itemLength` → `noteIndex`, color → `instrumentFor`) +
   `audio/notes.ts` (`NoteSound`: marimba/bell/pluck/glass, compressor, voice cap). Physics segments carry `owner`
   (item id); `BallToy.impact` plays a note (70 ms per-item gap) and pushes a colored ripple instead of the tock. Pref
@@ -99,7 +103,7 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (215: marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
+npm test               # vitest unit tests (218: marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}

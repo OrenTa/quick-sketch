@@ -8,13 +8,15 @@ import { ExportMenu } from './ExportMenu'
 import type { StyleChange } from '../engine/Engine'
 import type { Tool } from '../engine/types'
 import { PLAY_TOOLS, PlayMenu } from './PlayMenu'
+import { PopoverButton, ToolGroup, type GroupTool } from './ToolGroup'
 import { ArrowIcon, FillIcon, CopyAreaIcon, EllipseIcon, HighlighterIcon, EraserIcon, LaserIcon, LineIcon, PenIcon, RectIcon, ShapePenIcon, SelectIcon, TextIcon } from './icons'
 
-const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Element }[] = [
+const TOOLS: GroupTool[] = [
   { tool: 'select', label: 'Select', key: 'V', icon: SelectIcon },
   { tool: 'pen', label: 'Pen — fully freehand', key: 'B', icon: PenIcon },
   { tool: 'shapepen', label: 'Shape pen — draw roughly, lines, boxes, circles, triangles and arrows snap clean', key: 'S', icon: ShapePenIcon },
   { tool: 'highlighter', label: 'Highlighter — wide see-through marker for marking up text and pictures', key: 'H', icon: HighlighterIcon },
+  { tool: 'laser', label: 'Laser pointer — point things out; the red ink fades away by itself', key: 'P', icon: LaserIcon },
   { tool: 'line', label: 'Line', key: 'L', icon: LineIcon },
   { tool: 'arrow', label: 'Arrow', key: 'A', icon: ArrowIcon },
   { tool: 'rect', label: 'Rectangle', key: 'R', icon: RectIcon },
@@ -22,7 +24,17 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Ele
   { tool: 'text', label: 'Text', key: 'T', icon: TextIcon },
   { tool: 'fill', label: 'Fill — click inside a closed shape to color it (again to remove)', key: 'I', icon: FillIcon },
   { tool: 'eraser', label: 'Eraser', key: 'E', icon: EraserIcon },
-  { tool: 'laser', label: 'Laser pointer — point things out; the red ink fades away by itself', key: 'P', icon: LaserIcon },
+]
+
+const byTool = (...tools: Tool[]) => tools.map((t) => TOOLS.find((x) => x.tool === t)!)
+/** Toolbar layout: single tools and families of tools sharing one button. */
+const LAYOUT: ({ single: GroupTool } | { group: string; tools: GroupTool[] })[] = [
+  { single: byTool('select')[0] },
+  { group: 'Draw', tools: byTool('pen', 'shapepen', 'highlighter', 'laser') },
+  { group: 'Shapes', tools: byTool('line', 'arrow', 'rect', 'ellipse') },
+  { single: byTool('text')[0] },
+  { single: byTool('fill')[0] },
+  { single: byTool('eraser')[0] },
 ]
 
 /** Tool shortcut keys (lowercase) → tool. */
@@ -59,11 +71,15 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onO
 
   return (
     <div className="bar bar-top" onPointerDown={keepCanvasFocus}>
-      {TOOLS.map(({ tool: t, label, key, icon: ToolIcon }) => (
-        <button key={t} className={tool === t ? 'active' : ''} title={`${label} (${key})`} onClick={() => setTool(t)}>
-          <ToolIcon />
-        </button>
-      ))}
+      {LAYOUT.map((entry) => {
+        if ('group' in entry) return <ToolGroup key={entry.group} name={entry.group} tools={entry.tools} />
+        const { tool: t, label, key, icon: ToolIcon } = entry.single
+        return (
+          <button key={t} className={tool === t ? 'active' : ''} title={`${label} (${key})`} onClick={() => setTool(t)}>
+            <ToolIcon />
+          </button>
+        )
+      })}
       <FlowMenu />
       <IconMenu />
       <CurvesMenu onAdd={onAddCurve} />
@@ -71,42 +87,65 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onO
 
       <div className="sep" />
 
-      {palette.map((p, i) => (
-        <button
-          key={p.value}
-          className={`swatch ${tool !== 'eraser' && color === p.value ? 'active' : ''}`}
-          title={`${p.name} (${i + 1})`}
-          onClick={() => {
-            setColor(p.value)
-            onStyle({ color: p.value })
-          }}
-        >
-          <span style={{ background: p.value }} />
-        </button>
-      ))}
-      <label className={`swatch custom ${tool !== 'eraser' && isCustom ? 'active' : ''}`} title="Custom color">
-        <span style={isCustom ? { background: color } : undefined} />
-        <input type="color" value={color} onChange={(e) => {
-            setColor(e.target.value)
-            onStyle({ color: e.target.value })
-          }} />
-      </label>
+      <PopoverButton
+        title={highlighting ? 'Highlighter color (1–9)' : 'Color (1–9)'}
+        face={<span className="color-face" style={{ background: color }} />}
+        className="color-menu"
+      >
+        {(close) => (
+          <>
+            <div className="color-grid">
+              {palette.map((p, i) => (
+                <button
+                  key={p.value}
+                  className={`swatch ${color === p.value ? 'active' : ''}`}
+                  title={`${p.name} (${i + 1})`}
+                  onClick={() => {
+                    setColor(p.value)
+                    onStyle({ color: p.value })
+                    close()
+                  }}
+                >
+                  <span style={{ background: p.value }} />
+                </button>
+              ))}
+              <label className={`swatch custom ${isCustom ? 'active' : ''}`} title="Custom color">
+                <span style={isCustom ? { background: color } : undefined} />
+                <input type="color" value={color} onChange={(e) => {
+                    setColor(e.target.value)
+                    onStyle({ color: e.target.value })
+                  }} />
+              </label>
+            </div>
+          </>
+        )}
+      </PopoverButton>
 
-      <div className="sep" />
-
-      {BRUSH_SIZES.map((s) => (
-        <button
-          key={s.value}
-          className={`size ${tool !== 'eraser' && size === s.value ? 'active' : ''}`}
-          title={highlighting ? `${s.label} highlighter ([ / ])` : `${s.label} — line width ([ / ])`}
-          onClick={() => {
-            setSize(s.value)
-            onStyle({ size: s.value })
-          }}
-        >
-          <span style={{ width: Math.min(s.value, 18) + 2, height: Math.min(s.value, 18) + 2 }} />
-        </button>
-      ))}
+      <PopoverButton
+        title={highlighting ? 'Highlighter width ([ / ])' : 'Line width ([ / ])'}
+        face={<span className="size-face"><span style={{ width: Math.min(size, 18) + 2, height: Math.min(size, 18) + 2 }} /></span>}
+        className="size-menu"
+      >
+        {(close) =>
+          BRUSH_SIZES.map((s) => (
+            <button
+              key={s.value}
+              className={size === s.value ? 'active' : ''}
+              title={highlighting ? `${s.label} highlighter` : `${s.label} line`}
+              onClick={() => {
+                setSize(s.value)
+                onStyle({ size: s.value })
+                close()
+              }}
+            >
+              <span className="size-face">
+                <span style={{ width: Math.min(s.value, 18) + 2, height: Math.min(s.value, 18) + 2 }} />
+              </span>
+              <span className="tool-menu-label">{s.label}</span>
+            </button>
+          ))
+        }
+      </PopoverButton>
 
       <div className="sep" />
 

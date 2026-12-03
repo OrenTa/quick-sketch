@@ -45,7 +45,7 @@ import { CannonGame } from './toys/cannonGame'
 import { PaddleGame } from './toys/paddleGame'
 import { MarbleRun, type MarbleTool } from './toys/marbles'
 import { LaserPointer } from './toys/laser'
-import { instrumentFor, itemLength, noteFrequency, type Instrument } from './toys/music'
+import { SCALE, instrumentFor, itemLength, noteFrequency, type Instrument } from './toys/music'
 import { ClearAnimation } from './toys/clearAnimation'
 import { DropAnimation } from './toys/dropAnimation'
 import type { ToyHost } from './toys/host'
@@ -325,6 +325,7 @@ export class Engine {
       ...host,
       toolActive: () => this.tool === 'marble',
       spawn: (x, y, o) => this.balls.spawn(x, y, o),
+      ring: (note, intensity) => hooks.noteSound?.play(SCALE[note], intensity, 'bell'),
     })
     this.laser = new LaserPointer(host)
     this.drop = new DropAnimation({
@@ -433,8 +434,6 @@ export class Engine {
   // ---- public commands -------------------------------------------------------
 
   setTool(tool: Tool): void {
-    // Each marble run starts fresh: spouts from the last time are gone (machines stay).
-    if (tool === 'marble' && this.tool !== 'marble') this.marbles.clearSpouts()
     if (tool !== 'marble' && this.tool === 'marble') this.marbles.toolLeft()
     this.tool = tool
     if (tool !== 'select') this.setSelection([])

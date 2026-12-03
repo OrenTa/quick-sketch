@@ -10,7 +10,7 @@ import type { Ball, Body, Segment } from './physics'
  * part looks the same size as the marbles whatever the zoom was.
  */
 
-export type MarblePartKind = 'elevator' | 'seesaw' | 'wheel'
+export type MarblePartKind = 'elevator' | 'seesaw' | 'wheel' | 'trampoline' | 'bell' | 'trapdoor'
 
 type Pt = [number, number]
 
@@ -326,12 +326,344 @@ export class Rotor implements Body {
   }
 }
 
-export type MarblePart = Elevator | Rotor
+// ---- trampoline ---------------------------------------------------------------------------
+
+const TRAMP_HALF = 36
+const TRAMP_LEGS = 16
+/** Launch speed off the pad, px/s (≈ 200 px high). */
+const TRAMP_KICK = 950
+
+/** A springy pad: whatever lands on it is thrown back up high. */
+export class Trampoline implements Body {
+  readonly kind = 'trampoline'
+  readonly id = nextPartId++
+  /** 0–1: how much the pad is still wobbling from the last landing (for drawing). */
+  boing = 0
+  private pad: Segment[] = []
+  private legs: Segment[] = []
+
+  constructor(
+    public x: number,
+    public y: number,
+    readonly s: number,
+  ) {
+    this.rebuild()
+  }
+
+  rebuild(): void {
+    const { x, y, s } = this
+    const h = TRAMP_HALF * s
+    this.pad = [{ ...seg(x - h, y, x + h, y, 2 * s), kick: TRAMP_KICK * s }]
+    const l = TRAMP_LEGS * s
+    this.legs = [seg(x - h, y, x - h - 5 * s, y + l, (WALL / 2) * s), seg(x + h, y, x + h + 5 * s, y + l, (WALL / 2) * s)]
+  }
+
+  moveBy(dx: number, dy: number): void {
+    this.x += dx
+    this.y += dy
+    this.rebuild()
+  }
+
+  segments(): readonly Segment[] {
+    return this.pad
+  }
+
+  fixedSegments(): readonly Segment[] {
+    return this.legs
+  }
+
+  near(x: number, y: number, r: number): boolean {
+    return Math.abs(x - this.x) <= TRAMP_HALF * this.s + r + 8 * this.s && Math.abs(y - this.y) <= r + TRAMP_LEGS * this.s
+  }
+
+  velocityAt(): [number, number] {
+    return [0, 0]
+  }
+
+  push(_x: number, _y: number, _dvx: number, dvy: number): void {
+    if (-dvy > 300 * this.s) this.boing = 1
+  }
+
+  step(dt: number): void {
+    this.boing = Math.max(0, this.boing - dt * 2.5)
+  }
+
+  release(): void {}
+
+  hit(wx: number, wy: number, pad: number): 'body' | null {
+    return Math.abs(wx - this.x) <= TRAMP_HALF * this.s + pad && wy >= this.y - 8 * this.s - pad && wy <= this.y + TRAMP_LEGS * this.s + pad
+      ? 'body'
+      : null
+  }
+}
+
+// ---- bell ---------------------------------------------------------------------------------
+
+/** Bell outline around its hook (x, y), in px: a dome flaring out to a lip. */
+const BELL_SHAPE: Pt[] = [
+  [-6, 10],
+  [-11, 16],
+  [-14, 28],
+  [-19, 38],
+  [19, 38],
+  [14, 28],
+  [11, 16],
+  [6, 10],
+]
+/** Notes new bells take in turn (indexes into the pentatonic SCALE, high and bright). */
+const BELL_NOTES = [10, 12, 9, 13, 11, 8, 14]
+let bellCount = 0
+
+/** A hanging bell that swings and rings when a marble hits it. */
+export class Bell implements Body {
+  readonly kind = 'bell'
+  readonly id = nextPartId++
+  readonly note = BELL_NOTES[bellCount++ % BELL_NOTES.length]
+  /** Swing angle (radians, for drawing) and its speed. */
+  swing = 0
+  private swingV = 0
+  /** 0–1: how fresh the last ring is (for the sound waves). */
+  ringing = 0
+  private time = 0
+  private lastRing = -1
+  private outline: Segment[] = []
+
+  /** @param ring called with this bell's note and how hard it was struck (0–1) */
+  constructor(
+    public x: number,
+    public y: number,
+    readonly s: number,
+    private ring: (note: number, intensity: number) => void = () => {},
+  ) {
+    this.rebuild()
+  }
+
+  rebuild(): void {
+    const pts = BELL_SHAPE.map(([px, py]): Pt => [this.x + px * this.s, this.y + py * this.s])
+    this.outline = pts.map((p, i) => {
+      const q = pts[(i + 1) % pts.length]
+      return seg(p[0], p[1], q[0], q[1], 1.5 * this.s)
+    })
+  }
+
+  moveBy(dx: number, dy: number): void {
+    this.x += dx
+    this.y += dy
+    this.rebuild()
+  }
+
+  segments(): readonly Segment[] {
+    return this.outline
+  }
+
+  near(x: number, y: number, r: number): boolean {
+    return Math.abs(x - this.x) <= 20 * this.s + r && y >= this.y - r && y <= this.y + 40 * this.s + r
+  }
+
+  velocityAt(): [number, number] {
+    return [0, 0]
+  }
+
+  push(_x: number, _y: number, dvx: number, dvy: number): void {
+    const hitPx = Math.hypot(dvx, dvy) / this.s
+    if (hitPx < 120) return // resting or grazing: no ring
+    this.swingV -= (dvx / this.s) * 0.004
+    if (this.time - this.lastRing < 0.12) return
+    this.lastRing = this.time
+    this.ringing = 1
+    this.ring(this.note, Math.min(1, hitPx / 900))
+  }
+
+  step(dt: number): void {
+    this.time += dt
+    // A damped pendulum, kept small.
+    this.swingV += -this.swing * 60 * dt
+    this.swingV *= Math.pow(0.2, dt)
+    this.swing = Math.max(-0.35, Math.min(0.35, this.swing + this.swingV * dt))
+    this.ringing = Math.max(0, this.ringing - dt * 1.6)
+  }
+
+  release(): void {}
+
+  hit(wx: number, wy: number, pad: number): 'body' | null {
+    return Math.abs(wx - this.x) <= 20 * this.s + pad && wy >= this.y - 8 * this.s - pad && wy <= this.y + 40 * this.s + pad ? 'body' : null
+  }
+}
+
+// ---- trapdoor -----------------------------------------------------------------------------
+
+const TRAP_LEN = 72
+/** Hinge post height (keeps marbles from rolling off that end). */
+const TRAP_POST = 14
+/** Rim at the free end. */
+const TRAP_RIM = 14
+/** Closed, the tray tilts down toward the hinge so marbles gather there. */
+const TRAP_CLOSED = -0.12 // radians
+/** Marbles it waits for before dropping open. */
+export const TRAP_LOAD = 3
+const TRAP_OPEN = 1.7 // radians
+const TRAP_OPEN_SPEED = 7
+const TRAP_CLOSE_SPEED = 2.5
+const TRAP_HOLD_S = 0.8
+/** The count must hold this long (a marble bouncing through doesn't count). */
+const TRAP_SETTLE_S = 0.3
+
+/**
+ * A tray on a hinge: it collects marbles, and when TRAP_LOAD of them sit in it, it drops open,
+ * lets them fall, and swings shut again.
+ */
+export class Trapdoor implements Body {
+  readonly kind = 'trapdoor'
+  readonly id = nextPartId++
+  angle = TRAP_CLOSED
+  omega = 0
+  state: 'closed' | 'opening' | 'open' | 'closing' = 'closed'
+  /** Marbles sitting in the tray right now. */
+  load = 0
+  private full = 0
+  private held = 0
+  private flap: Segment[] = []
+  private post: Segment[] = []
+
+  /** @param x, y the hinge (left end of the tray) */
+  constructor(
+    public x: number,
+    public y: number,
+    readonly s: number,
+  ) {
+    this.rebuild()
+  }
+
+  /**
+   * Flap points: hinge, free end, and the tip of the rim at the free end. The rim flares out at
+   * 45°, so closed it stops rolling marbles, and open it points down instead of making a shelf.
+   */
+  flapPoints(): [Pt, Pt, Pt] {
+    const l = TRAP_LEN * this.s
+    const rim = TRAP_RIM * this.s
+    const e: Pt = [this.x + Math.cos(this.angle) * l, this.y + Math.sin(this.angle) * l]
+    const a = this.angle - Math.PI / 4
+    return [[this.x, this.y], e, [e[0] + Math.cos(a) * rim, e[1] + Math.sin(a) * rim]]
+  }
+
+  rebuild(): void {
+    const [h, e, r] = this.flapPoints()
+    const t = 2 * this.s
+    this.flap = [seg(h[0], h[1], e[0], e[1], t), seg(e[0], e[1], r[0], r[1], t)]
+    this.post = [seg(this.x, this.y, this.x, this.y - TRAP_POST * this.s, t)]
+  }
+
+  moveBy(dx: number, dy: number): void {
+    this.x += dx
+    this.y += dy
+    this.rebuild()
+  }
+
+  segments(): readonly Segment[] {
+    return this.flap
+  }
+
+  fixedSegments(): readonly Segment[] {
+    return this.post
+  }
+
+  near(x: number, y: number, r: number): boolean {
+    const l = (TRAP_LEN + TRAP_RIM) * this.s + r
+    return x >= this.x - r - 4 * this.s && x <= this.x + l && y >= this.y - l && y <= this.y + l
+  }
+
+  velocityAt(px: number, py: number): [number, number] {
+    return [-this.omega * (py - this.y), this.omega * (px - this.x)]
+  }
+
+  push(): void {}
+
+  /** Marbles resting in the closed tray. */
+  private countLoad(balls: readonly Ball[]): number {
+    const l = TRAP_LEN * this.s
+    const slow = 250 * this.s
+    let n = 0
+    for (const b of balls) {
+      if (b.carried || b.held) continue
+      const along = b.x - this.x
+      if (along < 0 || along > l) continue
+      // Height above the tilted tray at that point.
+      const trayY = this.y + Math.tan(this.angle) * along
+      const above = trayY - b.y
+      if (above >= 0 && above <= b.r * 4.5 && Math.hypot(b.vx, b.vy) < slow) n++
+    }
+    return n
+  }
+
+  step(dt: number, balls: Ball[]): void {
+    if (dt <= 0) return
+    switch (this.state) {
+      case 'closed':
+        this.omega = 0
+        this.load = this.countLoad(balls)
+        this.full = this.load >= TRAP_LOAD ? this.full + dt : 0
+        if (this.full >= TRAP_SETTLE_S) this.state = 'opening'
+        break
+      case 'opening':
+        this.omega = TRAP_OPEN_SPEED
+        if (this.angle + this.omega * dt >= TRAP_OPEN) {
+          this.angle = TRAP_OPEN
+          this.omega = 0
+          this.state = 'open'
+          this.held = 0
+        }
+        break
+      case 'open':
+        this.omega = 0
+        this.held += dt
+        if (this.held >= TRAP_HOLD_S) this.state = 'closing'
+        break
+      case 'closing':
+        this.omega = -TRAP_CLOSE_SPEED
+        if (this.angle + this.omega * dt <= TRAP_CLOSED) {
+          this.angle = TRAP_CLOSED
+          this.omega = 0
+          this.state = 'closed'
+          this.load = 0
+          this.full = 0
+        }
+        break
+    }
+    this.angle += this.omega * dt
+    this.rebuild()
+  }
+
+  release(): void {}
+
+  hit(wx: number, wy: number, pad: number): 'body' | null {
+    return wx >= this.x - pad - 6 * this.s && wx <= this.x + (TRAP_LEN + TRAP_RIM * 0.7) * this.s + pad && wy >= this.y - TRAP_POST * this.s - pad && wy <= this.y + 12 * this.s + pad
+      ? 'body'
+      : null
+  }
+}
+
+export type MarblePart = Elevator | Rotor | Trampoline | Bell | Trapdoor
+
+/** What parts need from the app (sound). */
+export interface PartHooks {
+  /** A bell rang: its note (index into SCALE) and how hard (0–1). */
+  ring?(note: number, intensity: number): void
+}
 
 /** Make a part centered on a world point (an elevator stands on it). `s` = world units per screen px. */
-export function makePart(kind: MarblePartKind, x: number, y: number, s: number, opensRight: boolean): MarblePart {
-  if (kind === 'elevator') return new Elevator(x, y, y - ELEVATOR_DEFAULT_PX * s, opensRight ? 1 : -1, s)
-  return new Rotor(kind, x, y, s)
+export function makePart(kind: MarblePartKind, x: number, y: number, s: number, opensRight: boolean, hooks: PartHooks = {}): MarblePart {
+  switch (kind) {
+    case 'elevator':
+      return new Elevator(x, y, y - ELEVATOR_DEFAULT_PX * s, opensRight ? 1 : -1, s)
+    case 'trampoline':
+      return new Trampoline(x, y, s)
+    case 'bell':
+      return new Bell(x, y - 20 * s, s, (note, intensity) => hooks.ring?.(note, intensity))
+    case 'trapdoor':
+      return new Trapdoor(x - (TRAP_LEN / 2) * s, y, s)
+    default:
+      return new Rotor(kind, x, y, s)
+  }
 }
 
 // ---- drawing ------------------------------------------------------------------------------
@@ -349,7 +681,10 @@ export function drawParts(ctx: CanvasRenderingContext2D, parts: readonly MarbleP
     ctx.strokeStyle = INK
     ctx.lineWidth = lw
     if (p instanceof Elevator) drawElevator(ctx, p, lw, hover)
-    else drawRotor(ctx, p, lw, hover)
+    else if (p instanceof Rotor) drawRotor(ctx, p, lw, hover)
+    else if (p instanceof Trampoline) drawTrampoline(ctx, p, lw, hover)
+    else if (p instanceof Bell) drawBell(ctx, p, lw, hover)
+    else drawTrapdoor(ctx, p, lw, hover)
   }
   ctx.restore()
 }
@@ -464,4 +799,122 @@ function drawRotor(ctx: CanvasRenderingContext2D, r: Rotor, lw: number, hover: b
   ctx.arc(r.x, r.y, 4 * s, 0, Math.PI * 2)
   ctx.fill()
   ctx.stroke()
+}
+
+function drawTrampoline(ctx: CanvasRenderingContext2D, t: Trampoline, lw: number, hover: boolean): void {
+  const s = t.s
+  const h = TRAMP_HALF * s
+  const l = TRAMP_LEGS * s
+  ctx.strokeStyle = INK
+  ctx.lineWidth = lw
+  // Frame legs.
+  ctx.beginPath()
+  ctx.moveTo(t.x - h, t.y)
+  ctx.lineTo(t.x - h - 5 * s, t.y + l)
+  ctx.moveTo(t.x + h, t.y)
+  ctx.lineTo(t.x + h + 5 * s, t.y + l)
+  ctx.stroke()
+  // Springs under the pad.
+  ctx.strokeStyle = '#868e96'
+  ctx.lineWidth = lw * 0.7
+  for (const fx of [-0.6, -0.2, 0.2, 0.6]) {
+    const x = t.x + fx * h
+    ctx.beginPath()
+    for (let i = 0; i <= 6; i++) ctx.lineTo(x + (i % 2 ? 3 : -3) * s, t.y + 2 * s + (i / 6) * (l - 4 * s))
+    ctx.stroke()
+  }
+  // Pad: sags and wobbles after a landing.
+  const sag = Math.sin(t.boing * 14) * t.boing * 6 * s
+  ctx.strokeStyle = hover ? '#f08c00' : '#e03131'
+  ctx.lineWidth = 4 * s
+  ctx.beginPath()
+  ctx.moveTo(t.x - h, t.y)
+  ctx.quadraticCurveTo(t.x, t.y + sag * 2, t.x + h, t.y)
+  ctx.stroke()
+}
+
+function drawBell(ctx: CanvasRenderingContext2D, b: Bell, lw: number, hover: boolean): void {
+  const s = b.s
+  ctx.save()
+  ctx.translate(b.x, b.y)
+  // Hook.
+  ctx.strokeStyle = INK
+  ctx.lineWidth = lw
+  ctx.beginPath()
+  ctx.arc(0, -4 * s, 4 * s, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.rotate(b.swing)
+  // Body.
+  ctx.beginPath()
+  BELL_SHAPE.forEach(([px, py], i) => (i ? ctx.lineTo(px * s, py * s) : ctx.moveTo(px * s, py * s)))
+  ctx.closePath()
+  ctx.fillStyle = hover ? '#ffe8a3' : '#fcc419'
+  ctx.fill()
+  ctx.strokeStyle = '#a0700b'
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(0, 0)
+  ctx.lineTo(0, 10 * s)
+  ctx.strokeStyle = INK
+  ctx.stroke()
+  // Clapper.
+  ctx.beginPath()
+  ctx.arc(-b.swing * 30 * s, 40 * s, 3.5 * s, 0, Math.PI * 2)
+  ctx.fillStyle = '#a0700b'
+  ctx.fill()
+  ctx.restore()
+  // Sound waves while it rings.
+  if (b.ringing > 0) {
+    ctx.save()
+    ctx.strokeStyle = '#f59f00'
+    ctx.lineWidth = lw
+    for (const k of [0, 1]) {
+      const grow = (1 - b.ringing) * 14 * s + k * 7 * s
+      ctx.globalAlpha = b.ringing * (k ? 0.5 : 0.9)
+      for (const side of [-1, 1]) {
+        ctx.beginPath()
+        ctx.arc(b.x, b.y + 24 * s, 24 * s + grow, side < 0 ? Math.PI * 0.8 : -Math.PI * 0.2, side < 0 ? Math.PI * 1.2 : Math.PI * 0.2)
+        ctx.stroke()
+      }
+    }
+    ctx.restore()
+  }
+}
+
+function drawTrapdoor(ctx: CanvasRenderingContext2D, t: Trapdoor, lw: number, hover: boolean): void {
+  const s = t.s
+  const [h, e, rim] = t.flapPoints()
+  // Hinge post.
+  ctx.strokeStyle = INK
+  ctx.lineWidth = lw * 1.2
+  ctx.beginPath()
+  ctx.moveTo(t.x, t.y)
+  ctx.lineTo(t.x, t.y - TRAP_POST * s)
+  ctx.stroke()
+  // Flap.
+  ctx.strokeStyle = hover ? '#f08c00' : '#7048e8'
+  ctx.lineWidth = 4 * s
+  ctx.beginPath()
+  ctx.moveTo(...h)
+  ctx.lineTo(...e)
+  ctx.lineTo(...rim)
+  ctx.stroke()
+  // Hinge pin.
+  ctx.fillStyle = '#ffffff'
+  ctx.strokeStyle = INK
+  ctx.lineWidth = lw
+  ctx.beginPath()
+  ctx.arc(t.x, t.y, 3.5 * s, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.stroke()
+  // How full it is: TRAP_LOAD little dots under the tray.
+  if (t.state === 'closed') {
+    const filled = Math.min(TRAP_LOAD, t.load)
+    for (let i = 0; i < TRAP_LOAD; i++) {
+      ctx.beginPath()
+      ctx.arc(t.x + (TRAP_LEN / 2 + (i - 1) * 9) * s, t.y + 12 * s, 2.5 * s, 0, Math.PI * 2)
+      ctx.fillStyle = i < filled ? '#7048e8' : '#dee2e6'
+      ctx.fill()
+    }
+  }
 }

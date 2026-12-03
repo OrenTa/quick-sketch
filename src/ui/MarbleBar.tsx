@@ -8,6 +8,9 @@ const PARTS: { tool: MarbleTool; label: string; emoji: string; hint: string }[] 
   { tool: 'elevator', label: 'Elevator', emoji: '🛗', hint: 'Marbles rolling into its foot ride up and tip out at the top. Drag its top to make it taller' },
   { tool: 'seesaw', label: 'Seesaw', emoji: '⚖️', hint: 'A plank on a pivot that marbles tip one way, then the other' },
   { tool: 'wheel', label: 'Wheel', emoji: '🎡', hint: 'A free-spinning paddle wheel that falling marbles turn' },
+  { tool: 'trampoline', label: 'Trampoline', emoji: '🦘', hint: 'A springy pad that throws marbles up high' },
+  { tool: 'bell', label: 'Bell', emoji: '🔔', hint: 'Swings and rings when a marble hits it (each new bell has its own note)' },
+  { tool: 'trapdoor', label: 'Trapdoor', emoji: '🚪', hint: 'Collects marbles; when 3 sit on it, it drops open and closes again' },
 ]
 
 /** Marble-run options: what a click adds, and clearing the machines. */
@@ -24,7 +27,7 @@ export function MarbleBar({ engine }: { engine: Engine }) {
         </button>
       ))}
       <div className="sep" />
-      <button className="text-btn" title="Remove all elevators, seesaws and wheels" onClick={() => engine.clearMarbleParts()}>
+      <button className="text-btn" title="Remove all the machines (spouts stay)" onClick={() => engine.clearMarbleParts()}>
         Clear parts
       </button>
     </div>

@@ -30,6 +30,7 @@ import { TextBar } from './ui/TextBar'
 import { TOOL_KEYS, ToolBar, keepCanvasFocus } from './ui/ToolBar'
 import { BallBar } from './ui/BallBar'
 import { MarbleBar } from './ui/MarbleBar'
+import { FastTooltips } from './ui/FastTooltips'
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -412,6 +413,7 @@ export function App() {
       {engine && selectionCount > 0 && tool === 'select' && !galleryOpen && !textEdit && (
         <SelectionBar engine={engine} count={selectionCount} />
       )}
+      <FastTooltips />
       {dragging && <div className="drop-hint">Drop an image to add it, or a sketch file to open it</div>}
       {engine && selectedCurve && tool === 'select' && !galleryOpen && (
         <CurvePanel engine={engine} curve={selectedCurve} />

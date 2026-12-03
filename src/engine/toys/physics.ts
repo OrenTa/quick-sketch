@@ -20,6 +20,8 @@ export interface Segment {
   by: number
   /** Half the line's thickness: the ball touches when center distance < r + thick. */
   thick: number
+  /** Trampoline: a ball landing on top leaves at least this fast (world units / s), straight off the surface. */
+  kick?: number
   /** Id of the drawing item this segment belongs to (for musical lines). */
   owner?: string
 }
@@ -318,8 +320,10 @@ export class PhysicsWorld {
     const keep = Math.pow(b.roll ?? ROLLING_KEEP_PER_SECOND, dt) * (impact ? 1 - IMPACT_FRICTION : 1)
     const oldVx = b.vx
     const oldVy = b.vy
-    b.vx = svx + tx * keep - vn * bounce * nx
-    b.vy = svy + ty * keep - vn * bounce * ny
+    let out = -vn * bounce // speed away from the surface
+    if (s.kick && ny < -0.5) out = Math.max(out, s.kick)
+    b.vx = svx + tx * keep + out * nx
+    b.vy = svy + ty * keep + out * ny
     body?.push(px, py, b.vx - oldVx, b.vy - oldVy)
     if (impact) opts.onImpact?.(b, approach, s)
   }

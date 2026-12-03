@@ -750,3 +750,85 @@ textarea {
 .gallery header .welcome-btn + .open-file-btn {
   margin-left: 0;
 }
+
+/* ---- grouped toolbar buttons (a family of tools, colors, line widths) ---- */
+.bar .group-btn {
+  position: relative;
+}
+.group-corner {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-bottom: 4px solid currentColor;
+  opacity: 0.45;
+}
+.menu.tool-menu,
+.menu.pick-menu {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  min-width: 0;
+}
+.menu.tool-menu {
+  width: 200px;
+}
+.menu.tool-menu button,
+.menu.size-menu button {
+  justify-content: flex-start !important;
+  gap: 10px;
+  height: 38px;
+}
+.tool-menu-label {
+  flex: 1;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.2;
+  font-size: 13px;
+}
+.menu.size-menu {
+  width: 150px;
+}
+.color-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 34px);
+  gap: 2px;
+}
+.menu.color-menu .swatch {
+  justify-content: center !important;
+  padding: 0 !important;
+}
+.color-face {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
+}
+.size-face {
+  width: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.size-face span {
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* ---- quick tooltips (replace the slow native ones) ---- */
+.fast-tip {
+  position: fixed;
+  z-index: 1000;
+  max-width: 280px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: rgba(33, 37, 41, 0.94);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.35;
+  pointer-events: none;
+  white-space: normal;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}

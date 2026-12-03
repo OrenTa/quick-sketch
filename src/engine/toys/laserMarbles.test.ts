@@ -41,7 +41,7 @@ describe('marble run', () => {
     return { run, spawned }
   }
 
-  it('drops marbles from each spout slowly, one by one, only while the tool is active', () => {
+  it('drops marbles from each spout slowly, one by one, and keeps going in other tools', () => {
     const { run, spawned } = setup()
     run.addSpout(100, 100, 0)
     for (let t = 0; t <= 5000; t += 16) run.step(t)
@@ -52,7 +52,7 @@ describe('marble run', () => {
     const idle = setup(false)
     idle.run.addSpout(100, 100, 0)
     for (let t = 0; t <= 2000; t += 16) idle.run.step(t)
-    expect(idle.spawned).toHaveLength(0)
+    expect(idle.spawned.length).toBeGreaterThanOrEqual(1)
   })
 
   it('moves a spout by dragging and removes it on a click', () => {

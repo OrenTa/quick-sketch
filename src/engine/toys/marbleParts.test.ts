@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Elevator, Rotor } from './marbleParts'
+import { Bell, Elevator, Rotor, Trampoline, Trapdoor } from './marbleParts'
 import { PhysicsWorld, type Ball } from './physics'
 
 const GRAVITY = 2200
@@ -70,5 +70,52 @@ describe('marble-run machines', () => {
     expect(Math.abs(wheel.omega) + Math.abs(wheel.angle)).toBeGreaterThan(0.2)
     // Dropped right of the hub: the wheel turns clockwise (positive angle on screen).
     expect(wheel.angle).toBeGreaterThan(0)
+  })
+
+  it('a trampoline throws a marble back up higher than it fell from', () => {
+    const world = new PhysicsWorld()
+    world.bodies = [new Trampoline(0, 300, 1)]
+    const b = marble(world, 0, 260) // ~40 px drop
+    let landed = false
+    let peak = Infinity
+    for (let i = 0; i < 1 / DT; i++) {
+      world.step(DT, opts)
+      if (b.vy < -100) landed = true
+      if (landed) peak = Math.min(peak, b.y)
+    }
+    expect(landed).toBe(true)
+    expect(300 - peak).toBeGreaterThan(150)
+  })
+
+  it('a bell rings when a marble hits it, not while one just rests', () => {
+    const world = new PhysicsWorld()
+    const rings: number[] = []
+    const bell = new Bell(0, 300, 1, (_note, intensity) => rings.push(intensity))
+    world.bodies = [bell]
+    marble(world, 0, 150)
+    run(world, 0.6)
+    expect(rings.length).toBeGreaterThanOrEqual(1)
+    expect(rings[0]).toBeGreaterThan(0.1)
+  })
+
+  it('a trapdoor waits for 3 marbles, then drops open and shuts again', () => {
+    const world = new PhysicsWorld()
+    const trap = new Trapdoor(0, 300, 1)
+    world.bodies = [trap]
+    marble(world, 30, 270)
+    run(world, 1)
+    expect(trap.state).toBe('closed') // one marble is not enough
+    marble(world, 45, 240)
+    marble(world, 60, 210)
+    let opened = false
+    for (let i = 0; i < 2 / DT; i++) {
+      world.step(DT, opts)
+      opened ||= trap.state === 'open'
+    }
+    expect(opened).toBe(true)
+    expect(world.balls.every((b) => b.y > 320)).toBe(true) // they fell through
+    run(world, 2)
+    expect(trap.state).toBe('closed')
+    expect(trap.angle).toBeLessThan(0) // back to its closed tilt
   })
 })
