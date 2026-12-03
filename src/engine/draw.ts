@@ -5,7 +5,7 @@ import { connectorHeads, lineWithHeads, shapeHeads, shapeHeadLength, strokeLineP
 import { drawIcon } from './lineIcons'
 import { fillShape } from './fill'
 import { imageRegistry } from './images'
-import { buildStrokePath } from './strokePath'
+import { HIGHLIGHT_ALPHA, buildStrokePath } from './strokePath'
 import type { ConnectorItem, CurveItem, NodeItem, SceneItem, ShapeItem } from './types'
 
 /** Cached drawable geometry: a single path, or colored chunks for rainbow curves. */
@@ -315,6 +315,16 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: SceneItem, geom: G
       drawConnector(ctx, item, hideText)
       break
     case 'stroke':
+      if (item.highlight) {
+        // See-through marker: multiply keeps text and lines under it readable.
+        ctx.save()
+        ctx.globalAlpha = HIGHLIGHT_ALPHA
+        ctx.globalCompositeOperation = 'multiply'
+        ctx.fillStyle = item.color
+        if (geom instanceof Path2D) ctx.fill(geom)
+        ctx.restore()
+        break
+      }
       drawFill(ctx, item)
       ctx.fillStyle = item.color
       if (geom instanceof Path2D) ctx.fill(geom)

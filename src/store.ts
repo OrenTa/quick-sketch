@@ -30,6 +30,16 @@ export const PALETTE = [
   { name: 'Gray', value: '#868e96' },
 ] as const
 
+/** Bright see-through marker colors for the highlighter (H). */
+export const HIGHLIGHT_PALETTE = [
+  { name: 'Yellow', value: '#ffd43b' },
+  { name: 'Green', value: '#69db7c' },
+  { name: 'Blue', value: '#4dabf7' },
+  { name: 'Pink', value: '#f783ac' },
+  { name: 'Orange', value: '#ffa94d' },
+  { name: 'Violet', value: '#b197fc' },
+] as const
+
 /** Soft inside colors for boxes, shapes and icons (readable with dark text/lines). */
 export const FILL_PALETTE = [
   { name: 'Rose', value: '#ffe3e3' },
@@ -47,6 +57,15 @@ const BALL_BOUNCE_KEY = 'quick-sketch:ball-bounce'
 const TEXT_SIZE_KEY = 'quick-sketch:text-size'
 const TEXT_BOLD_KEY = 'quick-sketch:text-bold'
 const MUSICAL_KEY = 'quick-sketch:musical-lines'
+const HIGHLIGHT_COLOR_KEY = 'quick-sketch:highlight-color'
+
+function readHighlightColor(): string {
+  try {
+    return localStorage.getItem(HIGHLIGHT_COLOR_KEY) ?? HIGHLIGHT_PALETTE[0].value
+  } catch {
+    return HIGHLIGHT_PALETTE[0].value
+  }
+}
 
 /** One-click bounciness presets for the ball tool (fraction of speed kept per bounce). */
 export const BALL_BOUNCES = [
@@ -86,6 +105,8 @@ interface AppState extends EngineState {
   tool: Tool
   color: string
   size: number
+  /** The highlighter keeps its own color (the toolbar swatches switch to marker colors). Remembered in this browser. */
+  highlightColor: string
   /** Size and weight for new text. Remembered in this browser. */
   textSize: number
   setTextSize(v: number): void
@@ -116,7 +137,8 @@ interface AppState extends EngineState {
   exportTransparent: boolean
   setExportTransparent(v: boolean): void
   setTool(tool: Tool): void
-  /** Picking a color (or size) while erasing switches back to the pen; other tools are kept. */
+  /** Picking a color (or size) while erasing switches back to the pen; other tools are kept.
+   *  With the highlighter active, the color goes to the highlighter instead. */
   setColor(color: string): void
   setSize(size: number): void
   /** Step through BRUSH_SIZES; `dir` is +1 or -1. */
@@ -128,6 +150,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   tool: 'pen',
   color: PALETTE[0].value,
   size: BRUSH_SIZES[1].value,
+  highlightColor: readHighlightColor(),
   canUndo: false,
   canRedo: false,
   zoom: 1,
@@ -182,7 +205,16 @@ export const useAppStore = create<AppState>()((set, get) => ({
   exportTransparent: false,
   setExportTransparent: (exportTransparent) => set({ exportTransparent }),
   setTool: (tool) => set({ tool }),
-  setColor: (color) => set({ color, tool: drawingTool(get().tool) }),
+  setColor: (color) => {
+    if (get().tool === 'highlighter') {
+      try {
+        localStorage.setItem(HIGHLIGHT_COLOR_KEY, color)
+      } catch {
+        // Preference just won't persist.
+      }
+      set({ highlightColor: color })
+    } else set({ color, tool: drawingTool(get().tool) })
+  },
   setSize: (size) => set({ size, tool: drawingTool(get().tool) }),
   stepSize: (dir) => {
     const values = BRUSH_SIZES.map((s) => s.value as number)

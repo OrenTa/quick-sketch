@@ -81,7 +81,8 @@ function polygons(item: SceneItem): Pt[][] | null {
       return null
     }
     case 'stroke':
-      return isClosedStroke(item) ? [item.points.map(([x, y]): Pt => [x, y])] : null
+      // Highlighter marks are see-through color, never filled.
+      return !item.highlight && isClosedStroke(item) ? [item.points.map(([x, y]): Pt => [x, y])] : null
     case 'curve': {
       const out: Pt[][] = []
       let cur: Pt[] = []

@@ -13,6 +13,28 @@ function strokeOptions(size: number, complete: boolean) {
   }
 }
 
+/** Highlighter: even width (no pressure), extra smoothing, flat chisel-like ends. */
+function highlightOptions(size: number, complete: boolean) {
+  return {
+    size,
+    thinning: 0,
+    smoothing: 0.6,
+    streamline: 0.5,
+    simulatePressure: false,
+    start: { cap: false },
+    end: { cap: false },
+    last: complete,
+  }
+}
+
+/** Marker width for a highlighter drawn with toolbar brush size `brush` (2 → 16 … 24 → 60). */
+export function highlightWidth(brush: number): number {
+  return brush * 2 + 12
+}
+
+/** How see-through highlighter ink is (drawn with multiply, so dark ink under it stays dark). */
+export const HIGHLIGHT_ALPHA = 0.55
+
 const avg = (a: number, b: number) => (a + b) / 2
 
 /** Convert a perfect-freehand outline polygon to a smooth SVG path (quadratic midpoints). */
@@ -33,7 +55,7 @@ export function outlineToSvgPath(outline: number[][]): string {
 
 export function strokeSvgPath(stroke: StrokeItem, complete: boolean): string {
   const pts = stroke.points.map(([x, y]) => [x, y])
-  return outlineToSvgPath(getStroke(pts, strokeOptions(stroke.size, complete)))
+  return outlineToSvgPath(getStroke(pts, (stroke.highlight ? highlightOptions : strokeOptions)(stroke.size, complete)))
 }
 
 /** Build a fillable Path2D for a stroke. Falls back to a dot for single clicks. */

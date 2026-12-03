@@ -19,7 +19,7 @@ import { BoomSound } from './audio/boom'
 import { PencilSound } from './audio/pencil'
 import { NoteSound } from './audio/notes'
 import { SketchManager, useSketchStore } from './storage/sketches'
-import { PALETTE, useAppStore } from './store'
+import { HIGHLIGHT_PALETTE, PALETTE, useAppStore } from './store'
 import { CurvePanel } from './ui/CurvePanel'
 import { Gallery } from './ui/Gallery'
 import { SelectionBar } from './ui/SelectionBar'
@@ -56,8 +56,8 @@ export function App() {
     let mgr: SketchManager | null = null
     const instance = new Engine(canvasRef.current!, {
       getBrush: () => {
-        const { color, size } = useAppStore.getState()
-        return { color, size }
+        const { color, size, tool, highlightColor } = useAppStore.getState()
+        return { color: tool === 'highlighter' ? highlightColor : color, size }
       },
       getTextStyle: () => {
         const { textSize, textBold } = useAppStore.getState()
@@ -364,9 +364,12 @@ export function App() {
         s.stepSize(key === '[' ? -1 : 1)
         engine?.applyStyle({ size: useAppStore.getState().size })
       } else if (!e.shiftKey && /^Digit[1-8]$/.test(e.code)) {
-        const color = PALETTE[Number(e.code.slice(5)) - 1].value
-        s.setColor(color)
-        engine?.applyStyle({ color })
+        const palette: readonly { value: string }[] = s.tool === 'highlighter' ? HIGHLIGHT_PALETTE : PALETTE
+        const color = palette[Number(e.code.slice(5)) - 1]?.value
+        if (color) {
+          s.setColor(color)
+          engine?.applyStyle({ color })
+        }
       }
     }
     window.addEventListener('keydown', onKey)

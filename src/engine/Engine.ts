@@ -36,6 +36,7 @@ import { shapeHeads } from './heads'
 import { DEFAULT_ICON_SIZE } from './lineIcons'
 import { polygonSamples, recognizeShape } from './recognize'
 import { snapPoint, type SnapResult } from './snap'
+import { highlightWidth } from './strokePath'
 import { snapMove, type GuideLine } from './guides'
 import { HANDLE_SIZE, Renderer } from './renderer'
 import { BallToy } from './toys/balls'
@@ -623,6 +624,8 @@ export class Engine {
           next = fitNodeHeight({ ...next, size: change.size }) // bigger text may need a taller box
         } else if (next.type === 'connector') {
           next = { ...next, size: change.size, ...measureLabel(next.label, change.size) }
+        } else if (next.type === 'stroke' && next.highlight) {
+          next = { ...next, size: highlightWidth(change.size) } // keeps its marker look
         } else {
           next = { ...next, size: change.size } as SceneItem
         }
@@ -1251,7 +1254,10 @@ export class Engine {
       this.draft = {
         pointerId: e.pointerId,
         startTime: e.timeStamp,
-        item: { id, type: 'stroke', color, size, points: [[wx, wy, 0]] },
+        item:
+          this.tool === 'highlighter'
+            ? { id, type: 'stroke', color, size: highlightWidth(size), highlight: true, points: [[wx, wy, 0]] }
+            : { id, type: 'stroke', color, size, points: [[wx, wy, 0]] },
       }
     }
     this.canvas.setPointerCapture(e.pointerId)

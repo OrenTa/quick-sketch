@@ -106,6 +106,7 @@ function decimate(pts: Pt[], minGap: number): Pt[] {
 export function itemColliders(item: SceneItem): Segment[] {
   switch (item.type) {
     case 'stroke': {
+      if (item.highlight) return [] // highlighter marks are just color, not walls
       const pts = decimate(item.points.map(([x, y]): Pt => [x, y]), 3)
       if (pts.length === 1) return [{ ax: pts[0][0], ay: pts[0][1], bx: pts[0][0], by: pts[0][1], thick: item.size * 0.4 }]
       return polySegments(pts, item.size * 0.4)

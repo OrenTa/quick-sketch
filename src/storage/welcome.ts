@@ -1,7 +1,8 @@
 import { fitNodeHeight, measureLabel, measureText } from '../engine/draw'
 import { DEFAULT_NODE_SIZE, rerouteConnector } from '../engine/flow'
 import { newId } from '../engine/id'
-import type { ConnectorItem, CurveItem, NodeItem, NodeShape, SceneItem, ShapeItem, Side, TextItem } from '../engine/types'
+import { highlightWidth } from '../engine/strokePath'
+import type { ConnectorItem, CurveItem, NodeItem, NodeShape, Point, SceneItem, ShapeItem, Side, StrokeItem, TextItem } from '../engine/types'
 
 /**
  * The "Welcome" sketch shown on first launch (and from the gallery): a real, editable drawing
@@ -65,18 +66,28 @@ export function buildWelcomeItems(): SceneItem[] {
   const flowNote = text(-620, -95, '↑ A flowchart: press F, click to add a box,\nthen drag from a box’s blue dot to connect.', 16, { color: GRAY })
 
   const keysTitle = text(-620, 80, 'Handy keys', 16, { bold: true })
+  // A highlighter mark on the title, as an example of H.
+  const keysMark: StrokeItem = {
+    id: newId(),
+    type: 'stroke',
+    color: '#ffd43b',
+    size: highlightWidth(4),
+    highlight: true,
+    points: Array.from({ length: 12 }, (_, i): Point => [-626 + i * 9, 91 + Math.sin(i * 0.8) * 0.8, i * 16]),
+  }
   const keys = text(
     -620,
     102,
     [
       'V select · B pen · S shape pen (draw roughly, get neat shapes)',
       'L line · A arrow · R rectangle · O ellipse · T text · I fill',
+      'H highlighter: a see-through marker for marking things up',
       'P laser pointer: red ink that fades, great on screen shares',
       'Two fingers / Space + drag: pan · pinch or ⌘ + scroll: zoom',
       '⌘Z undo · ⌘C copy as an image · ⇧C copy an area · ⌘S save PNG',
     ].join('\n'),
   )
-  const done = text(-620, 245, 'Ready for your own? ⌘O → New sketch.\nOr press X here for a little show (⌘Z brings it all back).', 16, { color: GRAY })
+  const done = text(-620, 265, 'Ready for your own? ⌘O → New sketch.\nOr press X here for a little show (⌘Z brings it all back).', 16, { color: GRAY })
 
   // ---- right: a playground ----
   const playTitle = text(60, -370, 'Take a break 🎮', 24, { bold: true })
@@ -114,5 +125,5 @@ export function buildWelcomeItems(): SceneItem[] {
   }
   const curveNote = text(455, 360, '✿ Math curves draw themselves', 16, { color: GRAY })
 
-  return [title, intro, ...nodes, ...connectors, flowNote, keysTitle, keys, done, playTitle, playText, ...ramps, rose, curveNote]
+  return [title, intro, ...nodes, ...connectors, flowNote, keysMark, keysTitle, keys, done, playTitle, playText, ...ramps, rose, curveNote]
 }

@@ -1,4 +1,4 @@
-import { BRUSH_SIZES, PALETTE, useAppStore } from '../store'
+import { BRUSH_SIZES, HIGHLIGHT_PALETTE, PALETTE, useAppStore } from '../store'
 import type { CurveParams } from '../engine/curves'
 import type { CurveFamily } from '../engine/types'
 import { CurvesMenu } from './CurvesMenu'
@@ -8,12 +8,13 @@ import { ExportMenu } from './ExportMenu'
 import type { StyleChange } from '../engine/Engine'
 import type { Tool } from '../engine/types'
 import { PLAY_TOOLS, PlayMenu } from './PlayMenu'
-import { ArrowIcon, FillIcon, CopyAreaIcon, EllipseIcon, EraserIcon, LaserIcon, LineIcon, PenIcon, RectIcon, ShapePenIcon, SelectIcon, TextIcon } from './icons'
+import { ArrowIcon, FillIcon, CopyAreaIcon, EllipseIcon, HighlighterIcon, EraserIcon, LaserIcon, LineIcon, PenIcon, RectIcon, ShapePenIcon, SelectIcon, TextIcon } from './icons'
 
 const TOOLS: { tool: Tool; label: string; key: string; icon: () => React.JSX.Element }[] = [
   { tool: 'select', label: 'Select', key: 'V', icon: SelectIcon },
   { tool: 'pen', label: 'Pen — fully freehand', key: 'B', icon: PenIcon },
   { tool: 'shapepen', label: 'Shape pen — draw roughly, lines, boxes, circles, triangles and arrows snap clean', key: 'S', icon: ShapePenIcon },
+  { tool: 'highlighter', label: 'Highlighter — wide see-through marker for marking up text and pictures', key: 'H', icon: HighlighterIcon },
   { tool: 'line', label: 'Line', key: 'L', icon: LineIcon },
   { tool: 'arrow', label: 'Arrow', key: 'A', icon: ArrowIcon },
   { tool: 'rect', label: 'Rectangle', key: 'R', icon: RectIcon },
@@ -49,10 +50,12 @@ interface Props {
 
 export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onOpenFile, capturing, onAddCurve, onDrop, onClear }: Props) {
   const tool = useAppStore((s) => s.tool)
-  const color = useAppStore((s) => s.color)
+  const highlighting = tool === 'highlighter'
+  const color = useAppStore((s) => (s.tool === 'highlighter' ? s.highlightColor : s.color))
+  const palette: readonly { name: string; value: string }[] = highlighting ? HIGHLIGHT_PALETTE : PALETTE
   const size = useAppStore((s) => s.size)
   const { setTool, setColor, setSize } = useAppStore.getState()
-  const isCustom = !PALETTE.some((p) => p.value === color)
+  const isCustom = !palette.some((p) => p.value === color)
 
   return (
     <div className="bar bar-top" onPointerDown={keepCanvasFocus}>
@@ -68,7 +71,7 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onO
 
       <div className="sep" />
 
-      {PALETTE.map((p, i) => (
+      {palette.map((p, i) => (
         <button
           key={p.value}
           className={`swatch ${tool !== 'eraser' && color === p.value ? 'active' : ''}`}
@@ -95,7 +98,7 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onO
         <button
           key={s.value}
           className={`size ${tool !== 'eraser' && size === s.value ? 'active' : ''}`}
-          title={`${s.label} — line width & text size ([ / ])`}
+          title={highlighting ? `${s.label} highlighter ([ / ])` : `${s.label} — line width ([ / ])`}
           onClick={() => {
             setSize(s.value)
             onStyle({ size: s.value })

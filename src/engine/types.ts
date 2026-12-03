@@ -14,6 +14,8 @@ export interface StrokeItem extends ItemBase {
   points: Point[]
   /** Fill color inside the closed outline (paint bucket); absent = not filled. */
   fill?: string
+  /** Highlighter mark: even width, flat ends, see-through (`size` is the full marker width). */
+  highlight?: boolean
 }
 
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse'
@@ -176,7 +178,7 @@ export type SceneItem =
 /** Items that can carry a `fill` color (whether this one is actually closed is up to fill.ts). */
 export type FillableItem = StrokeItem | ShapeItem | CurveItem | NodeItem | IconItem
 
-export type Tool = 'select' | 'pen' | 'shapepen' | ShapeKind | 'text' | 'node' | 'icon' | 'ball' | 'marble' | 'cannon' | 'paddle' | 'laser' | 'eraser' | 'fill'
+export type Tool = 'select' | 'pen' | 'shapepen' | 'highlighter' | ShapeKind | 'text' | 'node' | 'icon' | 'ball' | 'marble' | 'cannon' | 'paddle' | 'laser' | 'eraser' | 'fill'
 
 export const SHAPE_KINDS: readonly ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse']
 
