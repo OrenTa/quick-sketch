@@ -430,6 +430,8 @@ export class Engine {
   // ---- public commands -------------------------------------------------------
 
   setTool(tool: Tool): void {
+    // Each marble run starts fresh: spouts from the last time are gone.
+    if (tool === 'marble' && this.tool !== 'marble') this.marbles.clear()
     this.tool = tool
     if (tool !== 'select') this.setSelection([])
     this.cannonGame.toolChanged(tool === 'cannon', !this.busy)

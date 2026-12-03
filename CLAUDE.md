@@ -42,7 +42,7 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
 - **Laser pointer (P):** `toys/laser.ts` — glowing red trail in world coords, holds 1.1 s after release then fades;
   long trails melt from the tail; red dot cursor. Not saved, no undo. (P used to be a pen alias; B is the pen.)
 - **Marble run (M):** `toys/marbles.ts` — in this tool a drag draws a pen stroke (ramps), a click (< 5 px) places a
-  spout (max 6) that drops a marble every 0.52 s while the tool is active; drag a spout to move, click to remove.
+  spout (max 6) that drops a marble every 0.52 s while the tool is active (spouts are cleared each time the tool is picked again); drag a spout to move, click to remove.
   Marbles are balls in the shared `BallToy` world (`spawn`, `marble: true`, low bounce, `roll` 0.8 = per-ball rolling
   friction), capped at 110. Not saved.
 - **Musical lines:** `toys/music.ts` (pure: pentatonic `SCALE`, `itemLength` → `noteIndex`, color → `instrumentFor`) +
