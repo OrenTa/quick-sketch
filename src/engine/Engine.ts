@@ -53,6 +53,7 @@ import { Scene } from './scene'
 import { IDENTITY, isIdentity, scaleAbout, transformItem, translation, type Affine } from './transform'
 import {
   isShapeTool,
+  canBeSketchy,
   type Camera,
   type CurveFamily,
   type ConnectorEnd,
@@ -115,6 +116,8 @@ export interface EngineHooks {
   getTextStyle?(): { fontSize: number; bold: boolean }
   /** Shape for new boxes and routing for new arrows. */
   getFlowStyle?(): { shape: NodeShape; routing: LineRoute }
+  /** New lines, shapes, boxes and flowchart arrows get the hand-drawn look. */
+  isSketchy?(): boolean
   /** Which icon the Icon tool places. */
   getIconKind?(): IconKind
   /** Bounciness (0–0.95) for the next ball dropped with the ball tool. */
@@ -149,6 +152,8 @@ export interface StyleChange {
   size?: number
   /** Inside color for boxes, rectangles, ellipses, icons and closed drawings; `null` removes it. */
   fill?: string | null
+  /** Hand-drawn look for lines, shapes, boxes and flowchart arrows. */
+  sketchy?: boolean
 }
 
 /** Safari-only pinch events (not in the TS DOM lib). */
@@ -625,6 +630,10 @@ export class Engine {
           next = rest as SceneItem
         }
       }
+      if (change.sketchy !== undefined && canBeSketchy(next)) {
+        const { sketchy: _old, ...rest } = next
+        next = (change.sketchy ? { ...rest, sketchy: true } : rest) as SceneItem
+      }
       if (change.size !== undefined) {
         if (next.type === 'text') {
           // Text keeps its own size (Text size picker).
@@ -925,8 +934,14 @@ export class Engine {
     return this.hooks.getFlowStyle?.() ?? { shape: 'process', routing: 'elbow' }
   }
 
+  /** `{ sketchy: true }` when new items should get the hand-drawn look, else nothing. */
+  private sketchyFlag(): { sketchy?: true } {
+    return this.hooks.isSketchy?.() ? { sketchy: true } : {}
+  }
+
   private makeConnector(from: ConnectorEnd, to: ConnectorEnd, style: { color: string; size: number }): ConnectorItem {
     return {
+      ...this.sketchyFlag(),
       id: newId(),
       type: 'connector',
       color: style.color,
@@ -1005,7 +1020,7 @@ export class Engine {
 
   private placeNode(shape: NodeShape, cx: number, cy: number, style: { color: string; size: number }, size?: { width: number; height: number }): NodeItem {
     const { width, height } = size ?? DEFAULT_NODE_SIZE[shape]
-    return { id: newId(), type: 'node', shape, color: style.color, size: style.size, x: cx - width / 2, y: cy - height / 2, width, height, text: '' }
+    return { id: newId(), type: 'node', shape, color: style.color, size: style.size, x: cx - width / 2, y: cy - height / 2, width, height, text: '', ...this.sketchyFlag() }
   }
 
   /** Add new flow items as one undo step, select `focus` and start typing in it. */
@@ -1283,7 +1298,7 @@ export class Engine {
       this.draft = {
         pointerId: e.pointerId,
         startTime: e.timeStamp,
-        item: { id, type: 'shape', shape: this.tool, color, size, x1, y1, x2: x1, y2: y1 },
+        item: { id, type: 'shape', shape: this.tool, color, size, x1, y1, x2: x1, y2: y1, ...this.sketchyFlag() },
       }
     } else {
       this.draft = {
@@ -1546,13 +1561,13 @@ export class Engine {
       case 'line':
       case 'arrow': {
         const [[x1, y1], [x2, y2]] = [shape.a, shape.b]
-        const item: ShapeItem = { id, type: 'shape', shape: shape.kind, color, size, x1, y1, x2, y2 }
+        const item: ShapeItem = { id, type: 'shape', shape: shape.kind, color, size, x1, y1, x2, y2, ...this.sketchyFlag() }
         if (shape.kind === 'arrow' && shape.double) item.startHead = 'arrow'
         return item
       }
       case 'rect':
       case 'ellipse':
-        return { id, type: 'shape', shape: shape.kind, color, size, x1: shape.x1, y1: shape.y1, x2: shape.x2, y2: shape.y2 }
+        return { id, type: 'shape', shape: shape.kind, color, size, x1: shape.x1, y1: shape.y1, x2: shape.x2, y2: shape.y2, ...this.sketchyFlag() }
       case 'polygon':
         return { ...stroke, points: polygonSamples(shape.points, Math.max(size * 0.6, 2 / this.camera.zoom)) }
     }

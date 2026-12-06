@@ -15,6 +15,11 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
 - **Highlighter (H):** a `stroke` with `highlight: true`; `size` stores the full marker width (`highlightWidth(brush)` =
   brush×2+12, also when restyled). Even width, flat ends, drawn at `HIGHLIGHT_ALPHA` with `multiply` (`strokePath.ts`, `draw.ts`).
   Own remembered color (`highlightColor`, toolbar swatches switch to `HIGHLIGHT_PALETTE`). Not fillable, no ball colliders.
+- **Hand-drawn look (⇧H / toolbar toggle):** `sketchy?: true` on shape/node/connector items (`canBeSketchy`); store pref `sketchy`
+  (localStorage) → `EngineHooks.isSketchy` → `Engine.sketchyFlag()` at every creation site; toggling also restyles the selection
+  (`StyleChange.sketchy`). `rough.ts` (pure): seeded by item id, two passes; short polylines bow per segment (corners overshoot),
+  >12-point paths wave as a whole, ellipses overlap their start. `draw.ts` caches the rough Path2D per item with a geometry key.
+  Fills and hit tests use the exact geometry.
 - **Canvas:** infinite, two-finger pan, pinch / ⌘-scroll zoom (10–800%), fit to content (⇧1), dot grid.
 - **Select tool (V):** click / ⇧-click / box-select, move, corner-resize, restyle selection,
   duplicate (⌘D), delete, arrow-key nudge, align left/right/top/bottom + center horizontally/vertically (⌥A/⌥D/⌥W/⌥S/⌥C/⌥V or
@@ -103,7 +108,7 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (218: marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
+npm test               # vitest unit tests (223: rough, marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}

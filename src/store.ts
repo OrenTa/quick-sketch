@@ -59,6 +59,7 @@ const TEXT_SIZE_KEY = 'quick-sketch:text-size'
 const TEXT_BOLD_KEY = 'quick-sketch:text-bold'
 const MUSICAL_KEY = 'quick-sketch:musical-lines'
 const HIGHLIGHT_COLOR_KEY = 'quick-sketch:highlight-color'
+const SKETCHY_KEY = 'quick-sketch:sketchy'
 
 function readHighlightColor(): string {
   try {
@@ -122,6 +123,9 @@ interface AppState extends EngineState {
   /** Routing for new flowchart arrows. */
   connectorRouting: LineRoute
   setConnectorRouting(r: LineRoute): void
+  /** New lines, shapes, boxes and flowchart arrows look hand-drawn. Remembered in this browser. */
+  sketchy: boolean
+  setSketchy(v: boolean): void
   /** Pencil sound while curves draw themselves. Remembered in this browser. */
   pencilSound: boolean
   setPencilSound(v: boolean): void
@@ -197,6 +201,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ ballBounce })
   },
   curveRainbow: false,
+  sketchy: readPref(SKETCHY_KEY, false),
+  setSketchy: (sketchy) => {
+    writePref(SKETCHY_KEY, sketchy)
+    set({ sketchy })
+  },
   pencilSound: readPref(PENCIL_SOUND_KEY, true),
   setPencilSound: (pencilSound) => {
     writePref(PENCIL_SOUND_KEY, pencilSound)

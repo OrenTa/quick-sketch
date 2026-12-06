@@ -50,6 +50,8 @@ export interface ShapeItem extends ItemBase {
    */
   startNormal?: [number, number]
   endNormal?: [number, number]
+  /** Hand-drawn look (wobbly, double-stroked outline). Absent = clean lines. */
+  sketchy?: boolean
 }
 
 /** Multi-line text anchored at its top-left corner. Width/height are measured on commit. */
@@ -117,6 +119,8 @@ export interface NodeItem extends ItemBase {
   size: number
   /** Fill color inside the closed outline (paint bucket); absent = not filled. */
   fill?: string
+  /** Hand-drawn look (wobbly, double-stroked outline). Absent = clean lines. */
+  sketchy?: boolean
 }
 
 /** A connector end: attached to a box side, or a free point. */
@@ -140,6 +144,15 @@ export interface ConnectorItem extends ItemBase {
   /** Absent = nothing at the start, a filled triangle at the end. */
   startHead?: LineHead
   endHead?: LineHead
+  /** Hand-drawn look (wobbly, double-stroked line). Absent = clean lines. */
+  sketchy?: boolean
+}
+
+/** Items that can be drawn with the hand-drawn look. */
+export type SketchyItem = ShapeItem | NodeItem | ConnectorItem
+
+export function canBeSketchy(item: SceneItem): item is SketchyItem {
+  return item.type === 'shape' || item.type === 'node' || item.type === 'connector'
 }
 
 export type IconKind =

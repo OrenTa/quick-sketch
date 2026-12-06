@@ -240,6 +240,14 @@ export const StraightIcon = () => (
   </Icon>
 )
 
+/** Hand-drawn look: a wobbly, double-stroked box. */
+export const SketchyIcon = () => (
+  <Icon>
+    <path d="M4.5 5.5c4.5-.8 10-.6 15 .2M19.2 4.8c.6 4.5.5 9.6-.3 14.4M20 18.6c-5 .7-10.3.6-15.6-.3M5.2 19.3c-.8-4.6-.9-9.3-.3-14.6" />
+    <path d="M3.6 6.4c5.4-.3 11.2-.2 16.6.3" opacity=".5" />
+  </Icon>
+)
+
 export const CurvedIcon = () => (
   <Icon>
     <path d="M4 18C5 9 12 6 18 6" />

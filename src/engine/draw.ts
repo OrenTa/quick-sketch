@@ -1,13 +1,14 @@
 import { curveGeometry, curveLineWidth, rainbowColor, type Pt } from './curves'
 import { flowLineWidth, nodeFontSize, nodeHeightForLines, nodeTextWidth, polylineMidpoint, wrapText } from './flow'
 import { arrowHeadSize } from './geometry'
-import { connectorHeads, lineWithHeads, shapeHeads, shapeHeadLength, strokeLineParts } from './heads'
+import { connectorHeads, lineWithHeads, shapeHeads, shapeHeadLength, strokeLineParts, type LineParts } from './heads'
 import { drawIcon } from './lineIcons'
 import { shapeLinePoints } from './lineRoute'
 import { fillShape } from './fill'
 import { imageRegistry } from './images'
+import { hashSeed, roughEllipse, roughPolyline } from './rough'
 import { HIGHLIGHT_ALPHA, buildStrokePath } from './strokePath'
-import type { ConnectorItem, CurveItem, NodeItem, SceneItem, ShapeItem } from './types'
+import type { ConnectorItem, CurveItem, NodeItem, SceneItem, ShapeItem, SketchyItem } from './types'
 
 /** Cached drawable geometry: a single path, or colored chunks for rainbow curves. */
 export type Geometry = Path2D | { chunks: { path: Path2D; color: string }[] } | null
@@ -241,14 +242,94 @@ function drawFill(ctx: CanvasRenderingContext2D, item: SceneItem & { fill?: stri
   ctx.fill(path, 'evenodd')
 }
 
+type XY = [number, number]
+
+/** Hand-drawn outlines cached per item; `key` re-checks the geometry (draft shapes are mutated in place). */
+const roughCache = new WeakMap<SceneItem, { key: string; path: Path2D }>()
+
+function polylinesPath(polys: XY[][]): Path2D {
+  const path = new Path2D()
+  for (const poly of polys) poly.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)))
+  return path
+}
+
+function cachedRough(item: SketchyItem, key: string, build: (seed: number) => XY[][]): Path2D {
+  const hit = roughCache.get(item)
+  if (hit && hit.key === key) return hit.path
+  const path = polylinesPath(build(hashSeed(item.id)))
+  roughCache.set(item, { key, path })
+  return path
+}
+
+function pointsKey(polys: readonly (readonly XY[])[]): string {
+  return polys.map((p) => p.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ')).join('|')
+}
+
+/** Hand-drawn version of strokeLineParts: wobbly line and open heads; filled heads stay solid. */
+function strokeLinePartsRough(ctx: CanvasRenderingContext2D, item: SketchyItem, parts: LineParts, color: string): void {
+  const lw = ctx.lineWidth
+  const path = cachedRough(item, `${lw}#${pointsKey([parts.line, ...parts.open])}`, (seed) => [
+    ...roughPolyline(parts.line, seed, lw),
+    ...parts.open.flatMap((head, i) => roughPolyline(head, seed + 101 * (i + 1), lw)),
+  ])
+  ctx.strokeStyle = color
+  ctx.fillStyle = color
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.stroke(path)
+  for (const poly of parts.filled) {
+    ctx.beginPath()
+    poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+    ctx.closePath()
+    ctx.fill()
+    ctx.stroke()
+  }
+}
+
+/** Outline points of a box for the hand-drawn look (closed). */
+function nodeOutline(node: NodeItem): XY[] {
+  const { x, y, width: w, height: h } = node
+  if (node.shape === 'decision') return [[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]]
+  if (node.shape === 'process') return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+  // Pill: two half circles joined by straight sides, sampled finely enough to wave smoothly.
+  const r = Math.min(h / 2, w / 2)
+  const pts: XY[] = []
+  const arc = (cx: number, cy: number, from: number) => {
+    for (let i = 0; i <= 12; i++) {
+      const a = from + (Math.PI * i) / 12
+      pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r])
+    }
+  }
+  arc(x + w - r, y + r, -Math.PI / 2)
+  arc(x + r, y + h - r, Math.PI / 2)
+  return pts
+}
+
+function roughNodePath(node: NodeItem, lw: number): Path2D {
+  const outline = nodeOutline(node)
+  return cachedRough(node, `${lw}#${pointsKey([outline])}`, (seed) => roughPolyline(outline, seed, lw, true))
+}
+
+function roughShapePath(item: ShapeItem): Path2D {
+  const { x1, y1, x2, y2, size } = item
+  return cachedRough(item, `${item.shape}#${size}#${x1},${y1},${x2},${y2}`, (seed) => {
+    if (item.shape === 'ellipse')
+      return roughEllipse((x1 + x2) / 2, (y1 + y2) / 2, Math.abs(x2 - x1) / 2, Math.abs(y2 - y1) / 2, seed, size)
+    const [l, t, r, b] = [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)]
+    return roughPolyline([[l, t], [r, t], [r, b], [l, b]], seed, size, true)
+  })
+}
+
 function drawNode(ctx: CanvasRenderingContext2D, node: NodeItem, path: Path2D | null, hideText: boolean): void {
+  const outline = (p: Path2D) => (node.sketchy ? roughNodePath(node, flowLineWidth(node.size)) : p)
   if (path && node.fill) {
     ctx.fillStyle = node.fill
     ctx.fill(path)
     ctx.strokeStyle = node.color
     ctx.lineWidth = flowLineWidth(node.size)
     ctx.lineJoin = 'round'
-    ctx.stroke(path)
+    ctx.lineCap = 'round'
+    ctx.stroke(outline(path))
   } else if (path) {
     ctx.fillStyle = '#ffffff'
     ctx.fill(path)
@@ -259,7 +340,8 @@ function drawNode(ctx: CanvasRenderingContext2D, node: NodeItem, path: Path2D | 
     ctx.strokeStyle = node.color
     ctx.lineWidth = flowLineWidth(node.size)
     ctx.lineJoin = 'round'
-    ctx.stroke(path)
+    ctx.lineCap = 'round'
+    ctx.stroke(outline(path))
   }
   if (hideText) return
   const lines = nodeLines(node)
@@ -282,7 +364,9 @@ function drawConnector(ctx: CanvasRenderingContext2D, conn: ConnectorItem, hideL
   const lw = flowLineWidth(conn.size)
   const { start, end } = connectorHeads(conn)
   ctx.lineWidth = lw
-  strokeLineParts(ctx, lineWithHeads(pts, start, end, arrowHeadSize(lw)), conn.color)
+  const parts = lineWithHeads(pts, start, end, arrowHeadSize(lw))
+  if (conn.sketchy) strokeLinePartsRough(ctx, conn, parts, conn.color)
+  else strokeLineParts(ctx, parts, conn.color)
 
   if (!conn.label || hideLabel) return
   const [mx, my] = polylineMidpoint(pts)
@@ -338,17 +422,11 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: SceneItem, geom: G
       ctx.lineJoin = 'round'
       if (item.shape === 'line' || item.shape === 'arrow') {
         const { start, end } = shapeHeads(item)
-        strokeLineParts(
-          ctx,
-          lineWithHeads(
-            shapeLinePoints(item),
-            start,
-            end,
-            shapeHeadLength(item.size),
-          ),
-          item.color,
-        )
-      } else if (geom instanceof Path2D) ctx.stroke(geom)
+        const parts = lineWithHeads(shapeLinePoints(item), start, end, shapeHeadLength(item.size))
+        if (item.sketchy) strokeLinePartsRough(ctx, item, parts, item.color)
+        else strokeLineParts(ctx, parts, item.color)
+      } else if (item.sketchy) ctx.stroke(roughShapePath(item))
+      else if (geom instanceof Path2D) ctx.stroke(geom)
       break
     case 'icon':
       drawIcon(ctx, item)

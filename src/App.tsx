@@ -72,6 +72,7 @@ export function App() {
         const { nodeShape, connectorRouting } = useAppStore.getState()
         return { shape: nodeShape, routing: connectorRouting }
       },
+      isSketchy: () => useAppStore.getState().sketchy,
       getIconKind: () => useAppStore.getState().iconKind,
       getBallBounce: () => useAppStore.getState().ballBounce,
       getMarbleTool: () => useAppStore.getState().marbleTool,
@@ -358,6 +359,12 @@ export function App() {
         return
       }
       if (mod || e.altKey || e.repeat) return
+      if (e.shiftKey && e.code === 'KeyH') {
+        const sketchy = !s.sketchy
+        s.setSketchy(sketchy)
+        engine?.applyStyle({ sketchy })
+        return
+      }
 
       const key = e.key.toLowerCase()
       if (TOOL_KEYS[key]) s.setTool(TOOL_KEYS[key])

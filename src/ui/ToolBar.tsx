@@ -9,7 +9,7 @@ import type { StyleChange } from '../engine/Engine'
 import type { Tool } from '../engine/types'
 import { PLAY_TOOLS, PlayMenu } from './PlayMenu'
 import { PopoverButton, ToolGroup, type GroupTool } from './ToolGroup'
-import { ArrowIcon, FillIcon, CopyAreaIcon, EllipseIcon, HighlighterIcon, EraserIcon, LaserIcon, LineIcon, PenIcon, RectIcon, ShapePenIcon, SelectIcon, TextIcon } from './icons'
+import { ArrowIcon, FillIcon, CopyAreaIcon, EllipseIcon, HighlighterIcon, EraserIcon, LaserIcon, LineIcon, PenIcon, RectIcon, ShapePenIcon, SelectIcon, SketchyIcon, TextIcon } from './icons'
 
 const TOOLS: GroupTool[] = [
   { tool: 'select', label: 'Select', key: 'V', icon: SelectIcon },
@@ -66,6 +66,7 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onO
   const color = useAppStore((s) => (s.tool === 'highlighter' ? s.highlightColor : s.color))
   const palette: readonly { name: string; value: string }[] = highlighting ? HIGHLIGHT_PALETTE : PALETTE
   const size = useAppStore((s) => s.size)
+  const sketchy = useAppStore((s) => s.sketchy)
   const { setTool, setColor, setSize } = useAppStore.getState()
   const isCustom = !palette.some((p) => p.value === color)
 
@@ -146,6 +147,17 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onO
           ))
         }
       </PopoverButton>
+
+      <button
+        className={sketchy ? 'active' : ''}
+        title={`Hand-drawn look ${sketchy ? 'on' : 'off'} — lines, shapes and boxes look sketched by hand (⇧H)`}
+        onClick={() => {
+          useAppStore.getState().setSketchy(!sketchy)
+          onStyle({ sketchy: !sketchy })
+        }}
+      >
+        <SketchyIcon />
+      </button>
 
       <div className="sep" />
 
