@@ -83,6 +83,11 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
 - **Line ends + snapping:** line/arrow tools snap start and end onto key points (box side middles/corners,
   line ends/middles) or the nearest outline point of boxes, rect/ellipse, icons, lines, connectors (`snap.ts`;
   ⌥ = free, ⇧ = 45°); blue ring shows the spot. Selecting one line/arrow shows draggable end handles (snap too).
+  **Stuck ends:** an end that snaps onto a node / rect / ellipse / icon / image / text stores `startAttach`/`endAttach`
+  (`{ itemId, u, v }` = fraction of the item's box, `attach.ts`, pure) on draw and end-drag. `Engine.withConnectors` →
+  `withStuckLines` moves stuck ends with changed items (same undo step); a changed line whose end moved off an unchanged
+  item detaches. Live in `transformPreview` and drop followers; duplicate remaps/drops; a deleted target is ignored (undo works).
+  Not attachable: lines, connectors, strokes, curves. End normals aren't refreshed when the target moves.
   Selection bar **Start/End** pickers: none / arrow / triangle / bar / dot (`heads.ts`) for lines, arrows and
   flowchart connectors (`startHead`/`endHead`; absent = old look: arrow shape → open arrow at end, connector → triangle at end).
 - **Line shape (Straight / Curved / Broken):** selection-bar buttons for lines, arrows and flowchart connectors
@@ -112,7 +117,7 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (232: rough, marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
+npm test               # vitest unit tests (240: attach, rough, marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}

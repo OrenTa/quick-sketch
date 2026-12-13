@@ -39,6 +39,7 @@ import { shapeRoute } from './lineRoute'
 import { polygonSamples, recognizeShape } from './recognize'
 import { snapPoint, surfaceNormal, type SnapResult } from './snap'
 import { highlightWidth } from './strokePath'
+import { attachedTo, detach, followAttachments, isLine, makeAttach, samePoint } from './attach'
 import { axisFromAnchor, snapMove, snapResize, type AxisMotion, type GuideLine, type SizeMark } from './guides'
 import { HANDLE_SIZE, Renderer } from './renderer'
 import { BallToy } from './toys/balls'
@@ -869,7 +870,16 @@ export class Engine {
         const to = remap(item.to)
         if (from && to) copies.push({ ...transformItem(item, m), id: newIds.get(item.id)!, from, to })
       } else {
-        copies.push({ ...transformItem(item, m), id: newIds.get(item.id)! })
+        let copy: SceneItem = { ...transformItem(item, m), id: newIds.get(item.id)! }
+        // A copied line stays stuck only to things copied with it (then to the copies).
+        if (copy.type === 'shape' && (copy.startAttach || copy.endAttach)) {
+          const { startAttach, endAttach, ...rest } = copy
+          const remap = (a: typeof startAttach) => (a && newIds.has(a.itemId) ? { ...a, itemId: newIds.get(a.itemId)! } : null)
+          const s = remap(startAttach)
+          const e = remap(endAttach)
+          copy = { ...rest, ...(s ? { startAttach: s } : {}), ...(e ? { endAttach: e } : {}) }
+        }
+        copies.push(copy)
       }
     }
     const lookup = (id: string) => copies.find((c): c is NodeItem => c.id === id && c.type === 'node')
@@ -903,6 +913,10 @@ export class Engine {
     if (changed.length) this.scene.updateItems(this.withConnectors(changed))
   }
 
+  private itemById(id: string): SceneItem | undefined {
+    return this.scene.getItems().find((i) => i.id === id)
+  }
+
   private nodeById(id: string): NodeItem | undefined {
     const item = this.scene.getItems().find((i) => i.id === id)
     return item?.type === 'node' ? item : undefined
@@ -924,6 +938,35 @@ export class Engine {
       if (item.type === 'connector' && !changedById.has(item.id) && connectsTo(item, nodeIds)) {
         out.push(rerouteConnector(item, lookup))
       }
+    }
+    return this.withStuckLines(out)
+  }
+
+  /**
+   * Lines/arrows stuck to things: ends follow items that changed (the line stretches), in the same
+   * undo step. A changed line whose stuck end was moved away from an unchanged item comes loose.
+   */
+  private withStuckLines(changed: SceneItem[]): SceneItem[] {
+    const changedById = new Map(changed.map((i) => [i.id, i]))
+    const scene = new Map(this.scene.getItems().map((i) => [i.id, i]))
+    const latest = (id: string) => changedById.get(id) ?? scene.get(id)
+    const out = changed.map((item) => {
+      if (!isLine(item) || (!item.startAttach && !item.endAttach)) return item
+      const before = scene.get(item.id)
+      let next = item
+      for (const which of ['start', 'end'] as const) {
+        const a = which === 'start' ? item.startAttach : item.endAttach
+        if (!a || changedById.has(a.itemId) || !before || before.type !== 'shape') continue
+        // Its item stayed put: an end that moved (the line was dragged on its own) lets go.
+        const was: [number, number] = which === 'start' ? [before.x1, before.y1] : [before.x2, before.y2]
+        const now: [number, number] = which === 'start' ? [item.x1, item.y1] : [item.x2, item.y2]
+        if (!samePoint(was, now)) next = detach(next, which)
+      }
+      return followAttachments(next, latest)
+    })
+    const ids = new Set(changedById.keys())
+    for (const item of scene.values()) {
+      if (!changedById.has(item.id) && isLine(item) && attachedTo(item, ids)) out.push(followAttachments(item, latest))
     }
     return out
   }
@@ -1312,6 +1355,9 @@ export class Engine {
         startTime: e.timeStamp,
         item: { id, type: 'shape', shape: this.tool, color, size, x1, y1, x2: x1, y2: y1, ...this.sketchyFlag() },
       }
+      // A line/arrow that starts on a box, shape, icon… stays stuck to it.
+      const startAttach = snap ? makeAttach(this.itemById(snap.itemId), snap.point) : null
+      if (startAttach) this.draft.item.startAttach = startAttach
     } else {
       this.draft = {
         pointerId: e.pointerId,
@@ -1506,12 +1552,20 @@ export class Engine {
       return
     }
     if (this.lineDrag && e.pointerId === this.lineDrag.pointerId) {
-      const next = this.draggedLine()
-      const moved = this.lineDrag.which === 'start' ? [this.lineDrag.item.x1, this.lineDrag.item.y1] : [this.lineDrag.item.x2, this.lineDrag.item.y2]
+      let next = this.draggedLine()
+      const which = this.lineDrag.which
+      const moved = which === 'start' ? [this.lineDrag.item.x1, this.lineDrag.item.y1] : [this.lineDrag.item.x2, this.lineDrag.item.y2]
       const changed = next && Math.hypot(this.lineDrag.end[0] - moved[0], this.lineDrag.end[1] - moved[1]) > 1e-6
+      const snap = this.snapHint
       this.lineDrag = null
       this.snapHint = null
-      if (next && changed) this.scene.updateItems([next])
+      if (next && changed) {
+        // Dropped onto something: stick to it; anywhere else: come loose.
+        const attach = snap && samePoint(snap.point, which === 'start' ? [next.x1, next.y1] : [next.x2, next.y2]) ? makeAttach(this.itemById(snap.itemId), snap.point) : null
+        next = detach(next, which)
+        if (attach) next = which === 'start' ? { ...next, startAttach: attach } : { ...next, endAttach: attach }
+        this.scene.updateItems([next])
+      }
       this.committedDirty = true
       this.requestRender()
       return
@@ -1543,8 +1597,11 @@ export class Engine {
     if (this.draft && e.pointerId === this.draft.pointerId) {
       const { item } = this.draft
       this.draft = null
+      const endSnap = this.snapHint
       this.snapHint = null
       if (item.type === 'shape') {
+        const endAttach = endSnap && isLine(item) ? makeAttach(this.itemById(endSnap.itemId), endSnap.point) : null
+        if (endAttach && samePoint(endSnap!.point, [item.x2, item.y2])) item.endAttach = endAttach
         const extentPx = Math.hypot(item.x2 - item.x1, item.y2 - item.y1) * this.camera.zoom
         if (extentPx >= MIN_SHAPE_PX) this.scene.addItem(this.withEndNormals(item))
         else this.requestRender() // clear the tiny draft
@@ -1943,9 +2000,16 @@ export class Engine {
     const conns = this.scene
       .getItems()
       .filter((i): i is ConnectorItem => i.type === 'connector' && (movingIds.has(i.id) || connectsTo(i, nodeIds)))
+    // Lines stuck to moving things (and not moving themselves) stretch along.
+    const all = new Map(g.items.map((i) => [i.id, i]))
+    const stuck = this.scene.getItems().filter((i): i is ShapeItem => !movingIds.has(i.id) && attachedTo(i, movingIds))
+    const latest = (id: string) => (all.has(id) ? transformItem(all.get(id)!, g.m) : this.itemById(id))
     return {
-      ids: new Set(conns.map((c) => c.id)),
-      extras: conns.map((c) => rerouteConnector(movingIds.has(c.id) ? transformItem(c, g.m) : c, lookup)),
+      ids: new Set([...conns.map((c) => c.id), ...stuck.map((l) => l.id)]),
+      extras: [
+        ...conns.map((c) => rerouteConnector(movingIds.has(c.id) ? transformItem(c, g.m) : c, lookup)),
+        ...stuck.map((l) => followAttachments(l, latest)),
+      ],
     }
   }
 

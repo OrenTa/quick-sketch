@@ -27,6 +27,13 @@ export type LineRoute = 'straight' | 'curve' | 'elbow'
 export type LineHead = 'none' | 'arrow' | 'triangle' | 'bar' | 'dot'
 
 /** Geometric shape defined by a drag from (x1, y1) to (x2, y2). Outline, optionally filled. */
+/** Where a line end sits on another item: its id and the spot as a fraction (0..1) of that item's box. */
+export interface LineAttach {
+  itemId: string
+  u: number
+  v: number
+}
+
 export interface ShapeItem extends ItemBase {
   type: 'shape'
   shape: ShapeKind
@@ -50,6 +57,12 @@ export interface ShapeItem extends ItemBase {
    */
   startNormal?: [number, number]
   endNormal?: [number, number]
+  /**
+   * The item each end of a line/arrow is stuck to (it snapped onto it), and where on it, as a
+   * fraction of that item's box: the end follows when the item moves or resizes. Absent = free end.
+   */
+  startAttach?: LineAttach
+  endAttach?: LineAttach
   /** Hand-drawn look (wobbly, double-stroked outline). Absent = clean lines. */
   sketchy?: boolean
 }

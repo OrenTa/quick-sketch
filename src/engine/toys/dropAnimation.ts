@@ -1,3 +1,4 @@
+import { attachedLineIds } from '../attach'
 import { attachedConnectorIds } from '../flow'
 import { itemBounds, rectsIntersect } from '../geometry'
 import { transformItem, translation } from '../transform'
@@ -88,7 +89,10 @@ export class DropAnimation {
       start: performance.now(),
       items: falling,
       dy: plan,
-      followers: new Set(attachedConnectorIds(all, nodeIds)),
+      followers: new Set([
+        ...attachedConnectorIds(all, nodeIds),
+        ...attachedLineIds(all, new Set(falling.map((i) => i.id))).filter((id) => !plan.has(id) || (plan.get(id) ?? 0) <= 0.5 / zoom),
+      ]),
       landed: new Set(),
       g,
       duration: Math.sqrt((2 * maxDy) / g) * 1000,
@@ -141,10 +145,11 @@ export class DropAnimation {
     return { dropping, followers: this.followers(dropping) }
   }
 
-  /** Arrows attached to falling boxes, re-routed to where the boxes are this frame. */
+  /** Arrows and lines attached to falling things, re-routed / stretched to where those are this frame. */
   private followers(dropping: Dropping[]): SceneItem[] {
-    if (!this.state?.followers.size) return []
-    const nodes = dropping.filter((d) => d.item.type === 'node').map((d) => transformItem(d.item, translation(0, d.dy)))
-    return this.host.withConnectors(nodes).filter((i) => i.type === 'connector')
+    const followers = this.state?.followers
+    if (!followers?.size) return []
+    const moved = dropping.map((d) => transformItem(d.item, translation(0, d.dy)))
+    return this.host.withConnectors(moved).filter((i) => followers.has(i.id))
   }
 }
