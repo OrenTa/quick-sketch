@@ -36,6 +36,8 @@ export interface OverlayOptions {
   marquee?: Rect | null
   /** Alignment guides while moving, as screen CSS px segments [x1, y1, x2, y2]. */
   guides?: readonly [number, number, number, number][] | null
+  /** Matching widths/heights while drawing or resizing: screen CSS px dimension lines [x1, y1, x2, y2] (drawn with end ticks). */
+  sizeMarks?: readonly [number, number, number, number][] | null
   /** Eraser outline in screen CSS px. */
   eraser?: { x: number; y: number; r: number } | null
   /** Items falling during "drop everything", drawn shifted down by `dy` (world units). */
@@ -259,6 +261,28 @@ export class Renderer {
         // Half-pixel offset keeps the 1px line crisp.
         ctx.moveTo(Math.round(x1) + 0.5, Math.round(y1) + 0.5)
         ctx.lineTo(Math.round(x2) + 0.5, Math.round(y2) + 0.5)
+      }
+      ctx.stroke()
+    }
+    if (o.sizeMarks?.length) {
+      ctx.strokeStyle = GUIDE_COLOR
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      const tick = 4
+      for (const [x1, y1, x2, y2] of o.sizeMarks) {
+        const horizontal = Math.abs(y2 - y1) < Math.abs(x2 - x1)
+        const [ax, ay, bx, by] = [Math.round(x1) + 0.5, Math.round(y1) + 0.5, Math.round(x2) + 0.5, Math.round(y2) + 0.5]
+        ctx.moveTo(ax, ay)
+        ctx.lineTo(bx, by)
+        for (const [px, py] of [[ax, ay], [bx, by]]) {
+          if (horizontal) {
+            ctx.moveTo(px, py - tick)
+            ctx.lineTo(px, py + tick)
+          } else {
+            ctx.moveTo(px - tick, py)
+            ctx.lineTo(px + tick, py)
+          }
+        }
       }
       ctx.stroke()
     }

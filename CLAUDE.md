@@ -94,8 +94,12 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
   outlines face outward, open lines face the other end; corners average). Not updated when the touched item moves later.
 - **Alignment guides + glue:** while moving in Select, pink guide lines show when an edge/center of the moving items lines up with
   another item's edge/center (`guides.ts` `snapMove`, 6 screen px threshold, x/y independent); the move snaps exactly onto it. ⌥ = free.
+  Same glue while **drawing rect/ellipse, Box-tool drag, icon drag and corner-resize** (not lines/arrows — they have `snap.ts`):
+  `guides.ts` `snapResize` solves each axis exactly (edges are linear in the drag parameter: `AxisMotion`) for edge/center
+  alignment or matching width/height (pink dimension "size marks"); ⇧/uniform = closest snap of either axis. Engine:
+  `alignTargets`, `glueCorner`, `resizeMotion` (bounds at scale 1 and 2), `glue` state shown only while its gesture runs.
 - **Clear screen (X / burst button):** removes every item in one undo step, then `toys/clearAnimation.ts` plays a random show
-  (explode / rain / dissolve / vortex / wind / pop; poses in `toys/clearFx.ts`, drawn as renderer "ghosts"). Visual only; undo/new doc cancels it.
+  (explode / rain / dissolve / vortex / wind / pop; poses in `toys/clearFx.ts`, drawn as renderer "ghosts"). Visual only; undo/new doc cancels it. Also clears the marble run (spouts + machines) and every ball/marble (not undoable — toys aren't saved).
 - **Fill color:** selection bar Fill swatches (`StyleChange.fill`, null removes) for boxes, rect/ellipse, icons, closed drawings.
 - **Icons (U):** 20 simple line icons (`IconItem`, SVG path data in `lineIcons.ts`, drawn via Path2D on a 24-grid,
   uniform scale); click to place / drag to size; resize keeps aspect; fillable. Arrows snap to their box edges but
@@ -108,7 +112,7 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (223: rough, marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
+npm test               # vitest unit tests (232: rough, marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}

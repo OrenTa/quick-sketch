@@ -295,7 +295,9 @@ export function App() {
 
   /** ⇧C / toolbar: drag a rectangle; exactly that area is copied (white background). */
   const clearScreen = useCallback(() => {
-    if (engine?.clearScreen()) setToast('Cleared — ⌘Z brings it back')
+    const cleared = engine?.clearScreen()
+    if (cleared === 'drawing') setToast('Cleared — ⌘Z brings the drawing back')
+    else if (cleared === 'toys') setToast('Cleared')
   }, [engine])
 
   const copyArea = useCallback(() => {

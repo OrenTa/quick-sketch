@@ -101,6 +101,11 @@ export class BallToy {
     this.collidersDirty = true
   }
 
+  /** How many balls / marbles are in play. */
+  get count(): number {
+    return this.world.balls.length
+  }
+
   clear(): void {
     this.world.balls = []
     this.held = null

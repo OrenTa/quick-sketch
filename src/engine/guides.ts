@@ -46,6 +46,78 @@ export function snapMove(moving: Rect, others: readonly Rect[], threshold: numbe
   if (by !== null) dy = by
 
   const m: Rect = { minX: moving.minX + dx, maxX: moving.maxX + dx, minY: moving.minY + dy, maxY: moving.maxY + dy }
+  return { dx, dy, guides: guideLines(m, others, bx !== null, by !== null) }
+}
+
+// ---- drawing / resizing --------------------------------------------------------
+
+/**
+ * How one axis of a rect changes with a drag parameter t (a drawn extent, a scale…):
+ * each edge is `value + rate * t`. Linear, so every snap target can be solved for t exactly.
+ */
+export interface AxisMotion {
+  lo: [value: number, rate: number]
+  hi: [value: number, rate: number]
+}
+
+/** "This rect's width (axis x) or height (axis y) matches another one": drawn as a small dimension line. */
+export interface SizeMark {
+  axis: 'x' | 'y'
+  rect: Rect
+}
+
+export interface SizeSnap {
+  tx: number
+  ty: number
+  guides: GuideLine[]
+  sizes: SizeMark[]
+}
+
+/** An axis anchored at `a` that grows by t toward `dir` (±1), with `pad` added outside (stroke width). */
+export function axisFromAnchor(a: number, dir: number, pad: number): AxisMotion {
+  return dir >= 0 ? { lo: [a - pad, 0], hi: [a + pad, 1] } : { lo: [a - pad, -1], hi: [a + pad, 0] }
+}
+
+const at = ([v, k]: [number, number], t: number) => v + k * t
+const lo = (m: AxisMotion, t: number) => at(m.lo, t)
+const hi = (m: AxisMotion, t: number) => at(m.hi, t)
+
+/**
+ * The t (> tMin) closest to `t` that puts an edge, the center or the size of this axis on a target,
+ * if the dragged corner would jump at most `threshold` to get there. (Measured on the corner, not the
+ * edge: an edge that barely moves with t — the anchored side when resizing a stroked shape — would
+ * otherwise need a huge t to reach a nearby line.)
+ */
+function snapAxis(
+  m: AxisMotion,
+  t: number,
+  lines: readonly number[],
+  sizes: readonly number[],
+  threshold: number,
+  tMin: number,
+): { t: number; dist: number } | null {
+  let best: { t: number; dist: number } | null = null
+  // How far the dragged corner moves per unit of t.
+  const rate = Math.max(Math.abs(m.lo[1]), Math.abs(m.hi[1]))
+  const consider = ([v, k]: [number, number], targets: readonly number[]) => {
+    if (Math.abs(k) < EPS) return
+    for (const target of targets) {
+      const tc = (target - v) / k
+      const dist = Math.abs(tc - t) * rate
+      if (dist > threshold || (best && dist >= best.dist)) continue
+      if (tc > tMin) best = { t: tc, dist }
+    }
+  }
+  // Lines first, so an exact tie keeps the edge alignment.
+  consider(m.lo, lines)
+  consider(m.hi, lines)
+  consider([(m.lo[0] + m.hi[0]) / 2, (m.lo[1] + m.hi[1]) / 2], lines)
+  consider([m.hi[0] - m.lo[0], m.hi[1] - m.lo[1]], sizes)
+  return best
+}
+
+/** Guide lines for every edge/center of `m` that sits exactly on one of `others`, on the axes asked for. */
+function guideLines(m: Rect, others: readonly Rect[], onX: boolean, onY: boolean, eps = EPS): GuideLine[] {
   const lines = new Map<string, GuideLine>()
   const add = (axis: 'x' | 'y', pos: number, a0: number, a1: number, b0: number, b1: number) => {
     const key = `${axis}:${Math.round(pos * 100)}`
@@ -58,12 +130,65 @@ export function snapMove(moving: Rect, others: readonly Rect[], threshold: numbe
     } else lines.set(key, { axis, pos, from, to })
   }
   for (const o of others) {
-    if (bx !== null) {
-      for (const a of xs(m)) for (const b of xs(o)) if (Math.abs(a - b) < EPS) add('x', a, m.minY, m.maxY, o.minY, o.maxY)
-    }
-    if (by !== null) {
-      for (const a of ys(m)) for (const b of ys(o)) if (Math.abs(a - b) < EPS) add('y', a, m.minX, m.maxX, o.minX, o.maxX)
-    }
+    if (onX) for (const a of xs(m)) for (const b of xs(o)) if (Math.abs(a - b) < eps) add('x', a, m.minY, m.maxY, o.minY, o.maxY)
+    if (onY) for (const a of ys(m)) for (const b of ys(o)) if (Math.abs(a - b) < eps) add('y', a, m.minX, m.maxX, o.minX, o.maxX)
   }
-  return { dx, dy, guides: [...lines.values()] }
+  return [...lines.values()]
+}
+
+/** The nearest of `others` (by center distance) whose width/height equals the rect's: shown as a size match. */
+function sizeMarks(m: Rect, others: readonly Rect[], axis: 'x' | 'y', eps: number): SizeMark[] {
+  const size = (r: Rect) => (axis === 'x' ? r.maxX - r.minX : r.maxY - r.minY)
+  const cx = (r: Rect) => (r.minX + r.maxX) / 2
+  const cy = (r: Rect) => (r.minY + r.maxY) / 2
+  let best: Rect | null = null
+  let bestD = Infinity
+  for (const o of others) {
+    if (Math.abs(size(o) - size(m)) >= eps) continue
+    const d = Math.hypot(cx(o) - cx(m), cy(o) - cy(m))
+    if (d < bestD) [best, bestD] = [o, d]
+  }
+  return best ? [{ axis, rect: m }, { axis, rect: best }] : []
+}
+
+/**
+ * "Glue" for drawing and resizing: nudges the drag parameters (tx, ty) so an edge or the center
+ * of the growing rect lines up with another rect's edge/center, or its width/height matches
+ * another rect's, whichever is nearest (within `threshold` world units). Axes snap on their own,
+ * unless `uniform` (tx = ty, kept in proportion): then the single closest snap of either axis wins.
+ */
+export function snapResize(
+  motion: { x: AxisMotion; y: AxisMotion },
+  tx: number,
+  ty: number,
+  others: readonly Rect[],
+  threshold: number,
+  opts: { uniform?: boolean; tMin?: number } = {},
+): SizeSnap {
+  const tMin = opts.tMin ?? 0
+  const lineX = others.flatMap(xs)
+  const lineY = others.flatMap(ys)
+  const widths = others.map((o) => o.maxX - o.minX)
+  const heights = others.map((o) => o.maxY - o.minY)
+  let sx = snapAxis(motion.x, tx, lineX, widths, threshold, tMin)
+  let sy = snapAxis(motion.y, ty, lineY, heights, threshold, tMin)
+  if (opts.uniform) {
+    if (sx && sy) {
+      if (sx.dist <= sy.dist) sy = null
+      else sx = null
+    }
+    const t = sx?.t ?? sy?.t ?? tx
+    tx = ty = t
+  } else {
+    if (sx) tx = sx.t
+    if (sy) ty = sy.t
+  }
+  const m: Rect = { minX: lo(motion.x, tx), maxX: hi(motion.x, tx), minY: lo(motion.y, ty), maxY: hi(motion.y, ty) }
+  const eps = Math.max(EPS, threshold * 1e-6)
+  return {
+    tx,
+    ty,
+    guides: guideLines(m, others, !!sx, !!sy, eps),
+    sizes: [...(sx ? sizeMarks(m, others, 'x', eps) : []), ...(sy ? sizeMarks(m, others, 'y', eps) : [])],
+  }
 }

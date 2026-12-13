@@ -7,6 +7,7 @@ import { LINE_HEIGHT, fitNodeHeight, labelFontSize, measureLabel, measureText } 
 import {
   DEFAULT_NODE_SIZE,
   SIDES,
+  flowLineWidth,
   bestSide,
   lockToAxis,
   attachedConnectorIds,
@@ -38,7 +39,7 @@ import { shapeRoute } from './lineRoute'
 import { polygonSamples, recognizeShape } from './recognize'
 import { snapPoint, surfaceNormal, type SnapResult } from './snap'
 import { highlightWidth } from './strokePath'
-import { snapMove, type GuideLine } from './guides'
+import { axisFromAnchor, snapMove, snapResize, type AxisMotion, type GuideLine, type SizeMark } from './guides'
 import { HANDLE_SIZE, Renderer } from './renderer'
 import { BallToy } from './toys/balls'
 import { CannonGame } from './toys/cannonGame'
@@ -243,6 +244,8 @@ type SelectGesture =
       m: Affine
       /** Keep aspect ratio regardless of Shift (selections containing text). */
       forceUniform: boolean
+      /** How the selection's bounds grow with the scale (for alignment glue), or null with nothing to line up with. */
+      motion: { x: AxisMotion; y: AxisMotion } | null
     }
   | { kind: 'marquee'; pointerId: number; start: [number, number]; end: [number, number]; base: Set<string> }
 
@@ -268,6 +271,9 @@ export class Engine {
   private lineDrag: { pointerId: number; item: ShapeItem; which: 'start' | 'end'; end: [number, number] } | null = null
   /** Placing an icon: click for the default size, drag to size it. */
   private iconDrag: { pointerId: number; start: [number, number]; end: [number, number]; icon: IconKind } | null = null
+  /** Drawing/resizing a rect, ellipse, box or icon: what it can line up with, and the guides showing right now. */
+  private glueTargets: Rect[] = []
+  private glue: { guides: GuideLine[]; sizes: SizeMark[] } | null = null
   /** The snap a line end would land on right now (shown as a ring). */
   private snapHint: SnapResult | null = null
   // Toys (not part of the document): bouncy balls, gravity, the cannon game.
@@ -1230,6 +1236,8 @@ export class Engine {
     if (this.tool === 'icon') {
       this.canvas.setPointerCapture(e.pointerId)
       this.iconDrag = { pointerId: e.pointerId, start: [wx, wy], end: [wx, wy], icon: this.hooks.getIconKind?.() ?? 'user' }
+      this.glueTargets = this.alignTargets()
+      this.glue = null
       this.requestRender()
       return
     }
@@ -1237,6 +1245,8 @@ export class Engine {
     if (this.tool === 'node') {
       this.canvas.setPointerCapture(e.pointerId)
       this.flow = { kind: 'place', pointerId: e.pointerId, start: [wx, wy], end: [wx, wy], shape: this.flowStyle().shape }
+      this.glueTargets = this.alignTargets()
+      this.glue = null
       this.requestRender()
       return
     }
@@ -1295,6 +1305,8 @@ export class Engine {
       const snap = lineTool ? this.snapAt(wx, wy, e.altKey) : null
       const [x1, y1] = snap?.point ?? [wx, wy]
       this.snapHint = null
+      this.glueTargets = lineTool ? [] : this.alignTargets()
+      this.glue = null
       this.draft = {
         pointerId: e.pointerId,
         startTime: e.timeStamp,
@@ -1338,7 +1350,13 @@ export class Engine {
       return
     }
     if (this.iconDrag && e.pointerId === this.iconDrag.pointerId) {
-      this.iconDrag.end = screenToWorld(this.camera, ...this.local(e))
+      const d = this.iconDrag
+      const [bx, by] = screenToWorld(this.camera, ...this.local(e))
+      const [ax, ay] = d.start
+      // Same 10 px "is it a drag" rule as placingIcon; icons are square, so glue keeps them square.
+      const dragged = Math.hypot(bx - ax, by - ay) * this.camera.zoom > 10
+      this.glue = null
+      d.end = dragged ? this.glueCorner(ax, ay, bx, by, 0, true, e.altKey) : [bx, by]
       this.requestRender()
       return
     }
@@ -1365,7 +1383,14 @@ export class Engine {
       const lock = (origin: [number, number], side: Side | null, target: AttachTarget | null) => {
         if (!target && !e.altKey) f.end = lockToAxis(origin, side, [wx, wy])
       }
-      if (f.kind === 'connect') {
+      if (f.kind === 'place') {
+        // A box dragged out to size: its edges, center and size stick to nearby things (⌥ = free).
+        this.glue = null
+        const [ax, ay] = f.start
+        if (Math.hypot(wx - ax, wy - ay) * this.camera.zoom > 8) {
+          f.end = this.glueCorner(ax, ay, wx, wy, flowLineWidth(this.hooks.getBrush().size), false, e.altKey)
+        }
+      } else if (f.kind === 'connect') {
         f.moved ||= Math.hypot(sx - f.startScreen[0], sy - f.startScreen[1]) > 4
         const source = this.nodeById(f.fromNode)
         if (source) {
@@ -1427,7 +1452,8 @@ export class Engine {
         const lineTool = item.shape === 'line' || item.shape === 'arrow'
         const snap = lineTool && !e.shiftKey ? this.snapAt(wx, wy, e.altKey, new Set([item.id])) : null
         this.snapHint = snap
-        ;[item.x2, item.y2] = snap?.point ?? (e.shiftKey ? constrainShapeEnd(item.shape, item.x1, item.y1, wx, wy) : [wx, wy])
+        const end = snap?.point ?? (e.shiftKey ? constrainShapeEnd(item.shape, item.x1, item.y1, wx, wy) : [wx, wy])
+        ;[item.x2, item.y2] = lineTool ? end : this.glueCorner(item.x1, item.y1, end[0], end[1], item.size, e.shiftKey, e.altKey)
       } else {
         // Coalesced events recover the full-rate samples the browser batched into this frame.
         for (const ev of this.samples(e)) {
@@ -1661,7 +1687,10 @@ export class Engine {
         items,
         m: IDENTITY,
         forceUniform: items.some((i) => i.type === 'text' || i.type === 'image' || i.type === 'icon'),
+        motion: this.resizeMotion(items, ...handle.anchor),
       }
+      this.glueTargets = this.alignTargets(new Set(items.map((i) => i.id)))
+      this.glue = null
       this.committedDirty = true
       this.requestRender()
       return
@@ -1694,8 +1723,14 @@ export class Engine {
     const items = this.selectedItems()
     const movers = items.filter((i) => i.type !== 'connector')
     const rect = unionRects(movers.map(itemBounds))
-    const ids = new Set(items.map((i) => i.id))
-    // Things on screen (a screenful of margin) that the moving items can line up with.
+    const targets = rect ? this.alignTargets(new Set(items.map((i) => i.id))) : []
+    this.selecting = { kind: 'move', pointerId, start: [wx, wy], items, m: IDENTITY, clickedId, rect, targets, guides: [] }
+    this.committedDirty = true // hide originals; they're drawn as a moving overlay
+    this.requestRender()
+  }
+
+  /** Bounds of the items on screen (plus half a screen of margin) that moving/drawn things can line up with. */
+  private alignTargets(exclude: ReadonlySet<string> = new Set()): Rect[] {
     const v = visibleWorldRect(this.camera, this.width, this.height)
     const near: Rect = {
       minX: v.minX - (v.maxX - v.minX) / 2,
@@ -1703,16 +1738,44 @@ export class Engine {
       minY: v.minY - (v.maxY - v.minY) / 2,
       maxY: v.maxY + (v.maxY - v.minY) / 2,
     }
-    const targets = rect
-      ? this.scene
-          .getItems()
-          .filter((i) => !ids.has(i.id) && i.type !== 'connector')
-          .map(itemBounds)
-          .filter((b) => rectsIntersect(b, near))
-      : []
-    this.selecting = { kind: 'move', pointerId, start: [wx, wy], items, m: IDENTITY, clickedId, rect, targets, guides: [] }
-    this.committedDirty = true // hide originals; they're drawn as a moving overlay
-    this.requestRender()
+    return this.scene
+      .getItems()
+      .filter((i) => !exclude.has(i.id) && i.type !== 'connector')
+      .map(itemBounds)
+      .filter((b) => rectsIntersect(b, near))
+  }
+
+  /**
+   * Alignment glue while drawing a rect / ellipse / box / icon from corner (ax, ay) to (cx, cy):
+   * returns the corner moved so the new thing's edges, center or size match something nearby
+   * (`pad` = how far its bounds reach past the corners). Sets the guides to show. ⌥ = free.
+   */
+  private glueCorner(ax: number, ay: number, cx: number, cy: number, pad: number, uniform: boolean, free: boolean): [number, number] {
+    this.glue = null
+    if (free || !this.glueTargets.length) return [cx, cy]
+    const dirX = Math.sign(cx - ax) || 1
+    const dirY = Math.sign(cy - ay) || 1
+    let tx = Math.abs(cx - ax)
+    let ty = Math.abs(cy - ay)
+    if (uniform) tx = ty = Math.max(tx, ty)
+    const motion = { x: axisFromAnchor(ax, dirX, pad), y: axisFromAnchor(ay, dirY, pad) }
+    const snap = snapResize(motion, tx, ty, this.glueTargets, GUIDE_SNAP_PX / this.camera.zoom, { uniform })
+    if (snap.guides.length || snap.sizes.length) this.glue = snap
+    return [ax + dirX * snap.tx, ay + dirY * snap.ty]
+  }
+
+  /** How the selection's bounds grow with the resize scale: exact for anything that scales linearly. */
+  private resizeMotion(items: SceneItem[], ax: number, ay: number): { x: AxisMotion; y: AxisMotion } | null {
+    const movers = items.filter((i) => i.type !== 'connector')
+    const b1 = unionRects(movers.map(itemBounds))
+    const b2 = unionRects(movers.map((i) => itemBounds(transformItem(i, scaleAbout(ax, ay, 2, 2)))))
+    if (!b1 || !b2) return null
+    // edge(s) = b1 + (s - 1) * (b2 - b1)
+    const lin = (v1: number, v2: number): [number, number] => [2 * v1 - v2, v2 - v1]
+    return {
+      x: { lo: lin(b1.minX, b2.minX), hi: lin(b1.maxX, b2.maxX) },
+      y: { lo: lin(b1.minY, b2.minY), hi: lin(b1.maxY, b2.maxY) },
+    }
   }
 
   private updateSelectGesture(e: PointerEvent): void {
@@ -1736,7 +1799,16 @@ export class Engine {
       const [cx, cy] = g.corner
       let sx = Math.max(MIN_SCALE, (wx - ax) / (cx - ax || 1))
       let sy = Math.max(MIN_SCALE, (wy - ay) / (cy - ay || 1))
-      if (g.forceUniform || e.shiftKey) sx = sy = Math.max(sx, sy)
+      const uniform = g.forceUniform || e.shiftKey
+      if (uniform) sx = sy = Math.max(sx, sy)
+      this.glue = null
+      // Alignment glue: edges, centers and sizes stick to nearby items (⌥ = free).
+      if (g.motion && this.glueTargets.length && !e.altKey) {
+        const snap = snapResize(g.motion, sx, sy, this.glueTargets, GUIDE_SNAP_PX / this.camera.zoom, { uniform, tMin: MIN_SCALE })
+        sx = snap.tx
+        sy = snap.ty
+        if (snap.guides.length || snap.sizes.length) this.glue = snap
+      }
       g.m = scaleAbout(ax, ay, sx, sy)
     } else {
       g.end = [wx, wy]
@@ -2188,18 +2260,24 @@ export class Engine {
    */
   /**
    * Clear the whole drawing (one undo step) with a randomly chosen show: the pieces explode,
-   * rain down, dissolve, whirl away, blow off or pop. Returns false if there was nothing to clear.
+   * rain down, dissolve, whirl away, blow off or pop. The marble run (spouts, machines) and every
+   * ball/marble go too — those aren't saved, so undo doesn't bring them back.
+   * Returns 'drawing' if drawn items were removed (undoable), 'toys' if only toys were, null if nothing was there.
    */
-  clearScreen(): boolean {
+  clearScreen(): 'drawing' | 'toys' | null {
     this.finishReveal()
     this.drop.finish()
-    if (this.busy) return false
+    if (this.busy) return null
+    const hadToys = this.marbles.animating || this.balls.count > 0
+    this.marbles.clear()
+    this.balls.clear()
+    this.requestRender()
     const items = this.scene.getItems()
-    if (!items.length) return false
+    if (!items.length) return hadToys ? 'toys' : null
     this.setSelection([])
     this.scene.removeItems(items.map((i) => i.id))
     this.clearFx.start(items)
-    return true
+    return 'drawing'
   }
 
   dropItems(): void {
@@ -2285,6 +2363,15 @@ export class Engine {
       const [bx, by] = worldToScreen(this.camera, ...g.end)
       marquee = rectFromPoints(ax, ay, bx, by)
     }
+    // Glue guides only while a draw/resize gesture that makes them is still going.
+    const glue =
+      this.glue &&
+      ((this.draft?.item.type === 'shape' && this.draft.item.shape !== 'line' && this.draft.item.shape !== 'arrow') ||
+        this.iconDrag ||
+        this.flow?.kind === 'place' ||
+        g?.kind === 'resize')
+        ? this.glue
+        : null
     this.renderer.composite(this.camera, {
       draft: this.draft?.item ?? null,
       moving: transform ? { items: transform.items.filter((i) => i.type !== 'connector'), m: transform.m } : null,
@@ -2304,7 +2391,8 @@ export class Engine {
       endpointHandles,
       selection: selRect ? { rect: selRect, handles: g?.kind !== 'marquee' && !this.onlyConnectorsSelected() } : null,
       marquee,
-      guides: g?.kind === 'move' ? this.guideSegments(g.guides) : null,
+      guides: g?.kind === 'move' ? this.guideSegments(g.guides) : glue ? this.guideSegments(glue.guides) : null,
+      sizeMarks: glue ? this.sizeMarkSegments(glue.sizes) : null,
       eraser: showEraser && !this.capture ? { x: this.hover![0], y: this.hover![1], r: ERASER_RADIUS_PX } : null,
       capture: this.capture ? { rect: this.captureScreenRect() } : null,
       reveal: revealProgress !== null ? { item: this.reveal!.item, progress: revealProgress } : null,
@@ -2328,6 +2416,16 @@ export class Engine {
         ? [...worldToScreen(this.camera, gl.pos, gl.from - pad), ...worldToScreen(this.camera, gl.pos, gl.to + pad)]
         : [...worldToScreen(this.camera, gl.from - pad, gl.pos), ...worldToScreen(this.camera, gl.to + pad, gl.pos)],
     ) as [number, number, number, number][]
+  }
+
+  /** Matching sizes as screen-space dimension lines: widths just above the rect, heights just left of it. */
+  private sizeMarkSegments(marks: readonly SizeMark[]): [number, number, number, number][] {
+    const gap = 8
+    return marks.map(({ axis, rect }) => {
+      const [x1, y1] = worldToScreen(this.camera, rect.minX, rect.minY)
+      const [x2, y2] = worldToScreen(this.camera, rect.maxX, rect.maxY)
+      return axis === 'x' ? [x1, y1 - gap, x2, y1 - gap] : [x1 - gap, y1, x1 - gap, y2]
+    })
   }
 
   private captureScreenRect(): Rect | null {
