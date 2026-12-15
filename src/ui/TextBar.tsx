@@ -1,12 +1,26 @@
 import type { Engine, TextEditState } from '../engine/Engine'
 import { TEXT_SIZES, useAppStore } from '../store'
 import { keepCanvasFocus } from './ToolBar'
+import type { ListKind } from '../engine/textList'
+import { toggleListInEditor } from './TextEditor'
+import { BulletListIcon, NumberListIcon } from './icons'
 
 /**
  * Text size + Bold buttons. Picking one restyles the selected text / the text being typed,
  * and becomes the style for new text.
  */
-export function TextStyleButtons({ engine, fontSize, bold }: { engine: Engine; fontSize: number | null; bold: boolean | null }) {
+export function TextStyleButtons({
+  engine,
+  fontSize,
+  bold,
+  list,
+}: {
+  engine: Engine
+  fontSize: number | null
+  bold: boolean | null
+  /** Active list kind of the selected text; undefined while typing (no active state shown). */
+  list?: ListKind | null
+}) {
   const pickSize = (value: number) => {
     useAppStore.getState().setTextSize(value)
     engine.setTextStyle({ fontSize: value })
@@ -15,6 +29,9 @@ export function TextStyleButtons({ engine, fontSize, bold }: { engine: Engine; f
     const next = !bold
     useAppStore.getState().setTextBold(next)
     engine.setTextStyle({ bold: next })
+  }
+  const toggleList = (kind: ListKind) => {
+    if (!toggleListInEditor(kind)) engine.setTextList(kind)
   }
   return (
     <>
@@ -31,6 +48,12 @@ export function TextStyleButtons({ engine, fontSize, bold }: { engine: Engine; f
       ))}
       <button className={`text-btn bold-btn${bold ? ' active' : ''}`} title="Bold (⌘B while typing)" onClick={toggleBold}>
         B
+      </button>
+      <button className={list === 'bullet' ? 'active' : ''} title="Bullet list (⌘⇧8)" onClick={() => toggleList('bullet')}>
+        <BulletListIcon />
+      </button>
+      <button className={list === 'number' ? 'active' : ''} title="Numbered list (⌘⇧7)" onClick={() => toggleList('number')}>
+        <NumberListIcon />
       </button>
     </>
   )

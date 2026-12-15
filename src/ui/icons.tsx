@@ -430,3 +430,20 @@ export const MusicIcon = () => (
     <circle cx="17.5" cy="16" r="2.5" />
   </Icon>
 )
+
+export const BulletListIcon = () => (
+  <Icon>
+    <path d="M10 6h10M10 12h10M10 18h10" />
+    <circle cx="5" cy="6" r="1" fill="currentColor" />
+    <circle cx="5" cy="12" r="1" fill="currentColor" />
+    <circle cx="5" cy="18" r="1" fill="currentColor" />
+  </Icon>
+)
+
+export const NumberListIcon = () => (
+  <Icon>
+    <path d="M10 6h10M10 12h10M10 18h10" />
+    <path d="M4 4.5l1.5-1v5" strokeWidth="1.5" />
+    <path d="M3.8 14.2c.3-.8 2.6-.9 2.4.6-.1.8-2.4 2-2.4 3.2h2.6" strokeWidth="1.5" />
+  </Icon>
+)

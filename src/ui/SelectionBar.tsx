@@ -71,7 +71,7 @@ export function SelectionBar({ engine, count }: { engine: Engine; count: number 
       )}
       {text && (
         <>
-          <TextStyleButtons engine={engine} fontSize={text.fontSize} bold={text.bold} />
+          <TextStyleButtons engine={engine} fontSize={text.fontSize} bold={text.bold} list={text.list} />
           <div className="sep" />
         </>
       )}

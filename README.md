@@ -35,7 +35,7 @@ or at a different port (the dev server is pinned to 5173 for this reason).
 | Move / resize | Drag the selection; drag a corner handle to resize (⇧ keeps proportions) |
 | Edit selection | Pick a color/size to restyle · ⌘D duplicate · ⌫ delete · arrows nudge (⇧ ×10) · Esc deselect · double-click text to edit |
 | Straight lines / squares / circles | Hold ⇧ while dragging a shape |
-| Text | Click to place, type (Enter = new line); click away or Esc to finish. Click existing text with the Text tool to edit it. Bottom bar: size S / M / L / XL and **B** bold (⌘B while typing); with text selected, the same buttons are in the selection bar |
+| Text | Click to place, type (Enter = new line); click away or Esc to finish. Click existing text with the Text tool to edit it. Bottom bar: size S / M / L / XL and **B** bold (⌘B while typing), bullet list (⌘⇧8) and numbered list (⌘⇧7). In a list, Enter adds the next item (Enter on an empty item ends the list), Tab / ⇧Tab indent, and typing "- " at the start of a line makes a bullet; with text selected, the same buttons are in the selection bar |
 | Colors | 1–8 (or the custom picker) |
 | Size (line width; box and arrow-label text) | [ / ] |
 | Save as PNG / JPG | ⌘S / ⌘⇧S (or the Save menu) |

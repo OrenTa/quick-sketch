@@ -52,6 +52,7 @@ import { ClearAnimation } from './toys/clearAnimation'
 import { DropAnimation } from './toys/dropAnimation'
 import type { ToyHost } from './toys/host'
 import { Scene } from './scene'
+import { textListKind, toggleList, type ListKind } from './textList'
 import { IDENTITY, isIdentity, scaleAbout, transformItem, translation, type Affine } from './transform'
 import {
   isShapeTool,
@@ -93,7 +94,7 @@ export interface EngineState {
   /** Ends of the selected lines / arrows: each is the shared head, or null when they differ. Null when no line is selected. */
   selectionHeads: { start: LineHead | null; end: LineHead | null } | null
   /** Size and weight of the selected text items (null where they differ). Null when no text is selected. */
-  selectionText: { fontSize: number | null; bold: boolean | null } | null
+  selectionText: { fontSize: number | null; bold: boolean | null; list: ListKind | null } | null
 }
 
 /** Where and how the UI should show the text-editing overlay. */
@@ -685,6 +686,24 @@ export class Engine {
       .filter((i): i is TextItem => i.type === 'text')
       .map(restyle)
     if (changed.length) this.scene.updateItems(changed)
+  }
+
+  /**
+   * Turn every line of the selected text items into a bullet / numbered list, or back to plain
+   * lines when they all already are that kind of list. One undo step.
+   */
+  setTextList(kind: ListKind): void {
+    if (this.busy) return
+    const texts = this.selectedItems().filter((i): i is TextItem => i.type === 'text')
+    if (!texts.length) return
+    const off = texts.every((t) => textListKind(t.text) === kind)
+    const changed = texts.map((t) => {
+      // Toggling twice flips each item to the wanted state (on for all, or off for all).
+      let next = toggleList({ text: t.text, start: 0, end: t.text.length }, kind).text
+      if ((textListKind(next) === kind) === off) next = toggleList({ text: next, start: 0, end: next.length }, kind).text
+      return { ...t, text: next, ...measureText(next, t.fontSize, t.bold) }
+    })
+    this.scene.updateItems(changed)
   }
 
   /** Can this item have an inside color? */
@@ -2527,7 +2546,7 @@ export class Engine {
     return value === undefined ? null : { value }
   }
 
-  private selectionText(): { fontSize: number | null; bold: boolean | null } | null {
+  private selectionText(): { fontSize: number | null; bold: boolean | null; list: ListKind | null } | null {
     const texts = this.selectedItems().filter((i): i is TextItem => i.type === 'text')
     if (!texts.length) return null
     const size = Math.round(texts[0].fontSize)
@@ -2535,6 +2554,7 @@ export class Engine {
     return {
       fontSize: texts.every((t) => Math.round(t.fontSize) === size) ? size : null,
       bold: texts.every((t) => !!t.bold === bold) ? bold : null,
+      list: texts.every((t) => textListKind(t.text) === textListKind(texts[0].text)) ? textListKind(texts[0].text) : null,
     }
   }
 
