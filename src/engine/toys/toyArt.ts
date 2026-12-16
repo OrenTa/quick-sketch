@@ -1,5 +1,6 @@
 import { PAPER, INK } from '../colors'
 import { CANNON_SCALE, PLANE_SCALE, elevationDegrees } from './cannon'
+import { FUSE_S, TROOPER_HEIGHT_PX, type TrooperState } from './paratroopers'
 import type { Ball } from './physics'
 
 /**
@@ -17,6 +18,8 @@ export interface CannonArt {
   path: [number, number][]
   /** Planes shot down. */
   score: number
+  /** Paratroopers taken out. */
+  troopers: number
   /** Hits taken: 1 turns it orange, 2 red, 3 (game over) a burnt-out gray. */
   damage: number
   lives: number
@@ -45,13 +48,25 @@ export interface CannonOverlay {
   /** Bombs the planes dropped on the cannon. */
   enemyBombs: { x: number; y: number; r: number }[]
   /** Shown in the middle of the screen when the cannon is destroyed. */
-  gameOver: { x: number; y: number; score: number } | null
+  gameOver: { x: number; y: number; score: number; troopers: number } | null
+  /** Paratroopers: feet position, what they are doing, seconds alive, facing, fuse left while planting. */
+  troopers: TrooperArt[]
   /** `t` goes 0 → 1 over an explosion's life. */
   blasts: { x: number; y: number; t: number; seed: number }[]
 }
 
+export interface TrooperArt {
+  x: number
+  y: number
+  state: TrooperState
+  t: number
+  dir: number
+  fuse: number
+}
+
 export function drawCannonOverlay(ctx: CanvasRenderingContext2D, o: CannonOverlay): void {
   for (const p of o.planes) drawPlane(ctx, p)
+  for (const t of o.troopers) drawTrooper(ctx, t)
   if (o.cannon) drawCannon(ctx, o.cannon)
   for (const b of o.bombs) drawBomb(ctx, b.x, b.y, b.r)
   for (const b of o.enemyBombs) drawEnemyBomb(ctx, b.x, b.y, b.r)
@@ -158,7 +173,7 @@ function drawCannon(ctx: CanvasRenderingContext2D, c: CannonArt): void {
   ctx.restore()
 
   // Angle, power and planes shot down, under the cannon.
-  const score = c.score ? `  ·  ✈ ${c.score}` : ''
+  const score = (c.score ? `  ·  ✈ ${c.score}` : '') + (c.troopers ? `  ·  🪂 ${c.troopers}` : '')
   const hearts = '♥'.repeat(Math.max(0, c.lives)) + '♡'.repeat(Math.max(0, c.damage))
   const label = `${elevationDegrees(c.angle)}°  ·  ${Math.round(c.power * 100)}%${score}  ·  ${hearts}`
   ctx.font = '600 11px system-ui, -apple-system, sans-serif'
@@ -255,9 +270,10 @@ function drawEnemyBomb(ctx: CanvasRenderingContext2D, x: number, y: number, r: n
 }
 
 /** "Game over" card in the middle of the screen. */
-function drawGameOver(ctx: CanvasRenderingContext2D, g: { x: number; y: number; score: number }): void {
+function drawGameOver(ctx: CanvasRenderingContext2D, g: { x: number; y: number; score: number; troopers: number }): void {
   const w = 260
-  const h = 116
+  const extra = g.troopers ? 20 : 0
+  const h = 116 + extra
   ctx.save()
   ctx.fillStyle = 'rgba(255, 255, 255, 0.94)'
   ctx.strokeStyle = INK
@@ -266,17 +282,19 @@ function drawGameOver(ctx: CanvasRenderingContext2D, g: { x: number; y: number; 
   ctx.roundRect(g.x - w / 2, g.y - h / 2, w, h, 14)
   ctx.fill()
   ctx.stroke()
+  const top = g.y - h / 2
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillStyle = '#e03131'
   ctx.font = '700 26px system-ui, -apple-system, sans-serif'
-  ctx.fillText('Game over', g.x, g.y - 28)
+  ctx.fillText('Game over', g.x, top + 30)
   ctx.fillStyle = INK
   ctx.font = '600 14px system-ui, -apple-system, sans-serif'
-  ctx.fillText(`✈ ${g.score} plane${g.score === 1 ? '' : 's'} shot down`, g.x, g.y + 6)
+  ctx.fillText(`✈ ${g.score} plane${g.score === 1 ? '' : 's'} shot down`, g.x, top + 64)
+  if (g.troopers) ctx.fillText(`🪂 ${g.troopers} paratrooper${g.troopers === 1 ? '' : 's'} stopped`, g.x, top + 84)
   ctx.fillStyle = '#868e96'
   ctx.font = '500 12px system-ui, -apple-system, sans-serif'
-  ctx.fillText('Click or press Enter to play again', g.x, g.y + 34)
+  ctx.fillText('Click or press Enter to play again', g.x, top + 92 + extra)
   ctx.restore()
 }
 
@@ -327,6 +345,137 @@ function drawBlast(ctx: CanvasRenderingContext2D, x: number, y: number, t: numbe
     const d = (18 + 60 * (((seed * 97 + i * 0.37) % 1) * 0.6 + 0.4)) * ease
     ctx.beginPath()
     ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d + 30 * t * t, 2.2 * (1 - t) + 0.5, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
+const TROOPER_GREEN = '#5c7a29'
+
+/**
+ * A little soldier (line drawing, feet at x, y): under a striped parachute while floating,
+ * swinging legs while walking, arms up while climbing, crouched over a blinking bomb while planting.
+ */
+function drawTrooper(ctx: CanvasRenderingContext2D, tr: TrooperArt): void {
+  const h = TROOPER_HEIGHT_PX
+  const { x, y, dir } = tr
+  ctx.save()
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.strokeStyle = INK
+  ctx.lineWidth = 1.8
+  const planting = tr.state === 'plant'
+  const hipY = planting ? y - h * 0.3 : y - h * 0.42
+  const neckY = planting ? y - h * 0.62 : y - h * 0.78
+  const headR = h * 0.13
+  const headY = neckY - headR
+  const lean = planting ? dir * 3 : 0
+
+  if (tr.state === 'chute') {
+    // Canopy: a striped dome above, strings down to the shoulders.
+    const sway = Math.sin(tr.t * 1.7) * 0.12
+    const top = headY - 26
+    ctx.save()
+    ctx.translate(x, y - h * 0.7)
+    ctx.rotate(sway)
+    ctx.translate(-x, -(y - h * 0.7))
+    const r = 17
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath()
+      ctx.moveTo(x, top + 6)
+      ctx.arc(x, top + 6, r, Math.PI + (i * Math.PI) / 4, Math.PI + ((i + 1) * Math.PI) / 4)
+      ctx.closePath()
+      ctx.fillStyle = i % 2 ? '#ffffff' : '#ff8787'
+      ctx.fill()
+    }
+    ctx.beginPath()
+    ctx.arc(x, top + 6, r, Math.PI, 0)
+    ctx.closePath()
+    ctx.stroke()
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    for (const sx of [-r, -r / 3, r / 3, r]) {
+      ctx.moveTo(x + sx, top + 6)
+      ctx.lineTo(x + (sx > 0 ? 3 : -3), neckY + 3)
+    }
+    ctx.stroke()
+    ctx.restore()
+    ctx.lineWidth = 1.8
+  }
+
+  // Legs
+  ctx.beginPath()
+  if (planting) {
+    ctx.moveTo(x + lean, hipY)
+    ctx.lineTo(x - dir * 5, y - 4)
+    ctx.lineTo(x - dir * 2, y)
+    ctx.moveTo(x + lean, hipY)
+    ctx.lineTo(x + dir * 4, y - 5)
+    ctx.lineTo(x + dir * 6, y)
+  } else if (tr.state === 'chute' || tr.state === 'fall') {
+    ctx.moveTo(x, hipY)
+    ctx.lineTo(x - 3, y)
+    ctx.moveTo(x, hipY)
+    ctx.lineTo(x + 3, y)
+  } else {
+    const swing = tr.state === 'walk' ? Math.sin(tr.t * 9) * 5 : 2
+    ctx.moveTo(x, hipY)
+    ctx.lineTo(x + swing, y)
+    ctx.moveTo(x, hipY)
+    ctx.lineTo(x - swing, y)
+  }
+  // Body
+  ctx.moveTo(x + lean, hipY)
+  ctx.lineTo(x + lean, neckY)
+  // Arms
+  const shoulderY = neckY + 3
+  if (tr.state === 'chute' || tr.state === 'climb') {
+    const reach = tr.state === 'climb' ? Math.sin(tr.t * 8) * 3 : 0
+    ctx.moveTo(x + lean, shoulderY)
+    ctx.lineTo(x - 5, shoulderY - 7 + reach)
+    ctx.moveTo(x + lean, shoulderY)
+    ctx.lineTo(x + 5, shoulderY - 7 - reach)
+  } else if (planting) {
+    ctx.moveTo(x + lean, shoulderY)
+    ctx.lineTo(x + dir * 9, y - 5)
+  } else {
+    const swing = tr.state === 'walk' ? Math.sin(tr.t * 9) * 4 : 0
+    ctx.moveTo(x, shoulderY)
+    ctx.lineTo(x - swing, hipY + 2)
+    ctx.moveTo(x, shoulderY)
+    ctx.lineTo(x + swing, hipY + 2)
+  }
+  ctx.stroke()
+  // Head + helmet
+  ctx.beginPath()
+  ctx.arc(x + lean, headY, headR, 0, Math.PI * 2)
+  ctx.fillStyle = PAPER
+  ctx.fill()
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(x + lean, headY - 0.5, headR + 1.2, Math.PI, 0)
+  ctx.closePath()
+  ctx.fillStyle = TROOPER_GREEN
+  ctx.fill()
+  // Backpack bomb while walking; on the ground in front while planting.
+  if (planting) {
+    const bx = x + dir * 11
+    const by = y - 4
+    ctx.beginPath()
+    ctx.arc(bx, by, 4, 0, Math.PI * 2)
+    ctx.fillStyle = '#1b1c1f'
+    ctx.fill()
+    // Blinks faster as the fuse runs down.
+    const left = Math.max(0, tr.fuse) / FUSE_S
+    const on = Math.sin(tr.t * (8 + (1 - left) * 30)) > 0
+    ctx.beginPath()
+    ctx.arc(bx, by - 5, 2, 0, Math.PI * 2)
+    ctx.fillStyle = on ? '#fa5252' : '#ffc9c9'
+    ctx.fill()
+  } else {
+    ctx.beginPath()
+    ctx.roundRect(x - dir * 6 - 2.5, neckY + 2, 5, 7, 1.5)
+    ctx.fillStyle = TROOPER_GREEN
     ctx.fill()
   }
   ctx.restore()

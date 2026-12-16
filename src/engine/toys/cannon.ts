@@ -123,6 +123,10 @@ export interface Plane {
   bombsLeft: number
   /** Where it aims its bomb, relative to the cannon (world units): bombers are not perfect. */
   aimErr: number
+  /** Paratroopers this plane may still drop. */
+  troopersLeft?: number
+  /** World x where it drops its next paratrooper. */
+  dropX?: number
 }
 
 // ---- the planes fight back --------------------------------------------------------
