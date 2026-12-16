@@ -42,8 +42,8 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
 - **Flowcharts:** Box tool (F) — Step / Decision / Start-End boxes with wrapped text; hover dots to
   connect, drag to empty space or click a dot to add the next box; arrows stay attached (right-angle or
   straight), labels, re-attach by dragging an end.
-- **Toolbar groups (`ui/ToolGroup.tsx`):** Draw (pen/shape pen/highlighter/laser) and Shapes (line/arrow/rect/ellipse)
-  share one button each (shows the current/last tool, click opens the list); color and line width are one popover button each.
+- **Toolbar groups (`ui/ToolGroup.tsx`):** Draw (pen/shape pen/highlighter/laser) shares one button (shows the current/last tool,
+  click opens the list); line/arrow/rect/ellipse are separate buttons, one click away; color and line width are one popover button each.
   `ui/FastTooltips.tsx` replaces native `title` tooltips (moves title → `data-tip`, shows after 250 ms, instantly when moving along).
 - **Play drawer (🎮, `ui/PlayMenu.tsx`):** toys live here, not on the main toolbar — balls, marble run, cannon, paddle,
   gravity, clear show, Musical lines switch. Toolbar keys still work (`TOOL_KEYS` merges `PLAY_TOOLS`).

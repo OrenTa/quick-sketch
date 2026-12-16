@@ -31,7 +31,7 @@ const byTool = (...tools: Tool[]) => tools.map((t) => TOOLS.find((x) => x.tool =
 const LAYOUT: ({ single: GroupTool } | { group: string; tools: GroupTool[] })[] = [
   { single: byTool('select')[0] },
   { group: 'Draw', tools: byTool('pen', 'shapepen', 'highlighter', 'laser') },
-  { group: 'Shapes', tools: byTool('line', 'arrow', 'rect', 'ellipse') },
+  ...byTool('line', 'arrow', 'rect', 'ellipse').map((t) => ({ single: t })),
   { single: byTool('text')[0] },
   { single: byTool('fill')[0] },
   { single: byTool('eraser')[0] },
