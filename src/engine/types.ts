@@ -45,6 +45,8 @@ export interface ShapeItem extends ItemBase {
   y2: number
   /** Fill color inside the closed outline (paint bucket); absent = not filled. */
   fill?: string
+  /** Text written inside a rect/ellipse (double-click it), centered and wrapped. Absent = none. */
+  text?: string
   /** Line/arrow ends. Absent = the classic look: nothing at the start, an open arrowhead at the end of an 'arrow'. */
   startHead?: LineHead
   endHead?: LineHead

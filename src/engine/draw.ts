@@ -1,5 +1,5 @@
 import { curveGeometry, curveLineWidth, rainbowColor, type Pt } from './curves'
-import { flowLineWidth, nodeFontSize, nodeHeightForLines, nodeTextWidth, polylineMidpoint, wrapText } from './flow'
+import { NODE_PAD, flowLineWidth, nodeFontSize, nodeHeightForLines, nodeTextWidth, polylineMidpoint, wrapText } from './flow'
 import { arrowHeadSize } from './geometry'
 import { connectorHeads, lineWithHeads, shapeHeads, shapeHeadLength, strokeLineParts, type LineParts } from './heads'
 import { drawIcon } from './lineIcons'
@@ -53,6 +53,66 @@ export function fitNodeHeight(node: NodeItem): NodeItem {
   const lines = wrapText(node.text, nodeTextWidth(node), measurer(nodeFontSize(node.size)))
   const needed = nodeHeightForLines(node.shape, Math.max(1, lines.length), nodeFontSize(node.size), LINE_HEIGHT)
   return needed > node.height ? { ...node, height: needed, y: node.y - (needed - node.height) / 2 } : node
+}
+
+/** Rectangles and ellipses can hold text (double-click to write inside). */
+export function isTextBox(item: SceneItem): item is ShapeItem {
+  return item.type === 'shape' && (item.shape === 'rect' || item.shape === 'ellipse')
+}
+
+/** Normalized box of a rect/ellipse (its corners may be stored in any order). */
+export function shapeBox(item: ShapeItem): { x: number; y: number; width: number; height: number } {
+  const x = Math.min(item.x1, item.x2)
+  const y = Math.min(item.y1, item.y2)
+  return { x, y, width: Math.abs(item.x2 - item.x1), height: Math.abs(item.y2 - item.y1) }
+}
+
+/** An ellipse's inscribed rectangle is ~70% of its box. */
+const ELLIPSE_INNER = 0.7
+
+/** Width available for text inside a rect/ellipse. */
+export function shapeTextWidth(item: ShapeItem): number {
+  const { width } = shapeBox(item)
+  const usable = item.shape === 'ellipse' ? width * ELLIPSE_INNER : width
+  return Math.max(20, usable - NODE_PAD * 2)
+}
+
+const shapeLinesCache = new WeakMap<ShapeItem, string[]>()
+export function shapeTextLines(item: ShapeItem): string[] {
+  let lines = shapeLinesCache.get(item)
+  if (!lines) {
+    lines = item.text ? wrapText(item.text, shapeTextWidth(item), measurer(nodeFontSize(item.size))) : []
+    shapeLinesCache.set(item, lines)
+  }
+  return lines
+}
+
+/** Grow a rect/ellipse's height evenly up and down (never shrink) so its text fits. */
+export function fitShapeHeight(item: ShapeItem): ShapeItem {
+  const lines = shapeTextLines(item)
+  const fs = nodeFontSize(item.size)
+  const textH = Math.max(1, lines.length) * fs * LINE_HEIGHT + NODE_PAD * 2
+  const needed = item.shape === 'ellipse' ? textH / ELLIPSE_INNER : textH
+  const box = shapeBox(item)
+  if (needed <= box.height) return item
+  const grow = (needed - box.height) / 2
+  const up = item.y1 <= item.y2
+  return { ...item, y1: item.y1 + (up ? -grow : grow), y2: item.y2 + (up ? grow : -grow) }
+}
+
+function drawShapeText(ctx: CanvasRenderingContext2D, item: ShapeItem): void {
+  const lines = shapeTextLines(item)
+  if (lines.length === 0) return
+  const fs = nodeFontSize(item.size)
+  const lh = fs * LINE_HEIGHT
+  const { x, y, width, height } = shapeBox(item)
+  const top = y + height / 2 - (lines.length * lh) / 2
+  ctx.fillStyle = item.color
+  ctx.font = cssFont(fs)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  lines.forEach((line, i) => ctx.fillText(line, x + width / 2, top + (i + 0.5) * lh))
+  ctx.textAlign = 'start'
 }
 
 export function labelFontSize(size: number): number {
@@ -427,6 +487,7 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: SceneItem, geom: G
         else strokeLineParts(ctx, parts, item.color)
       } else if (item.sketchy) ctx.stroke(roughShapePath(item))
       else if (geom instanceof Path2D) ctx.stroke(geom)
+      if (item.text && !hideText) drawShapeText(ctx, item)
       break
     case 'icon':
       drawIcon(ctx, item)

@@ -3,7 +3,7 @@ import { canFill, fillTargetAt } from './fill'
 import { newId } from './id'
 import { fitRect, screenToWorld, visibleWorldRect, worldToScreen, zoomAt } from './camera'
 import { CURVES, curveGeometry, type CurveParams } from './curves'
-import { LINE_HEIGHT, fitNodeHeight, labelFontSize, measureLabel, measureText } from './draw'
+import { LINE_HEIGHT, fitNodeHeight, fitShapeHeight, isTextBox, labelFontSize, measureLabel, measureText, shapeBox, shapeTextWidth } from './draw'
 import {
   DEFAULT_NODE_SIZE,
   SIDES,
@@ -207,6 +207,7 @@ type Editing =
   | { kind: 'text'; item: TextItem; isNew: boolean }
   | { kind: 'node'; item: NodeItem }
   | { kind: 'label'; item: ConnectorItem }
+  | { kind: 'shape'; item: ShapeItem }
 
 type AttachTarget = { nodeId: string; side: Side }
 
@@ -1185,6 +1186,17 @@ export class Engine {
       this.requestRender()
       return
     }
+    if (ed.kind === 'shape') {
+      const cur = this.itemById(ed.item.id)
+      if (cur && isTextBox(cur) && trimmed !== (cur.text ?? '')) {
+        const { text: _old, ...rest } = cur
+        const next: ShapeItem = trimmed ? fitShapeHeight({ ...rest, text: trimmed }) : rest
+        this.scene.updateItems(this.withConnectors([next]))
+      }
+      this.committedDirty = true
+      this.requestRender()
+      return
+    }
     if (ed.kind === 'label') {
       const cur = this.scene.getItems().find((i): i is ConnectorItem => i.id === ed.item.id && i.type === 'connector')
       if (cur && trimmed !== cur.label) this.scene.updateItem({ ...cur, label: trimmed, ...measureLabel(trimmed, cur.size) })
@@ -1923,13 +1935,35 @@ export class Engine {
   }
 
   private onDoubleClick = (e: MouseEvent) => {
-    if (this.tool !== 'select' || this.busy) return
+    const boxTool = this.tool === 'rect' || this.tool === 'ellipse'
+    if ((this.tool !== 'select' && !boxTool) || this.busy) return
     const [wx, wy] = screenToWorld(this.camera, ...this.local(e))
     const hit = this.itemAt(wx, wy)
-    if (hit) this.editItem(hit)
+    const writable = (i: SceneItem | null) => !!i && (i.type === 'text' || i.type === 'node' || i.type === 'connector' || isTextBox(i))
+    const target = writable(hit) ? hit : this.textBoxAt(wx, wy)
+    if (target) this.editItem(target)
   }
 
-  /** Start editing an item's text: text boxes, box labels and arrow labels. */
+  /** Topmost rectangle/ellipse whose inside contains the point (they may be hollow). */
+  private textBoxAt(wx: number, wy: number): ShapeItem | null {
+    const items = this.scene.getItems()
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i]
+      if (!isTextBox(it)) continue
+      const { x, y, width, height } = shapeBox(it)
+      if (width <= 0 || height <= 0) continue
+      if (it.shape === 'rect') {
+        if (wx >= x && wx <= x + width && wy >= y && wy <= y + height) return it
+      } else {
+        const dx = (wx - (x + width / 2)) / (width / 2)
+        const dy = (wy - (y + height / 2)) / (height / 2)
+        if (dx * dx + dy * dy <= 1) return it
+      }
+    }
+    return null
+  }
+
+  /** Start editing an item's text: text boxes, box labels, arrow labels and text inside rectangles/ellipses. */
   private editItem(item: SceneItem): void {
     if (item.type === 'text') this.editExisting(item)
     else if (item.type === 'node') {
@@ -1937,6 +1971,9 @@ export class Engine {
       this.afterEditStart()
     } else if (item.type === 'connector') {
       this.editing = { kind: 'label', item }
+      this.afterEditStart()
+    } else if (isTextBox(item)) {
+      this.editing = { kind: 'shape', item }
       this.afterEditStart()
     }
   }
@@ -2600,6 +2637,22 @@ export class Engine {
         zoom,
         align: 'center',
         wrapWidth: nodeTextWidth(node),
+      })
+    } else if (ed.kind === 'shape') {
+      const cur = this.itemById(ed.item.id)
+      const item = cur && isTextBox(cur) ? cur : ed.item
+      const box = shapeBox(item)
+      const [screenX, screenY] = worldToScreen(this.camera, box.x + box.width / 2, box.y + box.height / 2)
+      this.hooks.onTextEdit({
+        id: item.id,
+        text: item.text ?? '',
+        color: item.color,
+        fontSize: nodeFontSize(item.size),
+        screenX,
+        screenY,
+        zoom,
+        align: 'center',
+        wrapWidth: shapeTextWidth(item),
       })
     } else {
       const conn = ed.item

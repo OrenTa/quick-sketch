@@ -5,6 +5,7 @@ import type { SceneItem } from '../engine/types'
 const items: SceneItem[] = [
   { id: 's', type: 'stroke', color: '#000', size: 8, points: [[1, 2, 0], [3, 4, 10]] },
   { id: 'a', type: 'shape', shape: 'arrow', color: '#000', size: 8, x1: 0, y1: 0, x2: 50, y2: 50, startHead: 'dot', endHead: 'bar' },
+  { id: 'r', type: 'shape', shape: 'rect', color: '#000', size: 4, x1: 0, y1: 0, x2: 120, y2: 80, text: 'Inside' },
   { id: 'n', type: 'node', shape: 'process', color: '#000', size: 8, x: 0, y: 0, width: 100, height: 60, text: 'Hi', fill: '#d0ebff' },
   { id: 'i', type: 'icon', icon: 'server', color: '#1971c2', size: 8, x: 10, y: 10, width: 72, height: 72, fill: '#ffe3e3' },
   { id: 'img', type: 'image', color: '', assetId: 'abc', x: 0, y: 0, width: 10, height: 10 },

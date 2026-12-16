@@ -4,7 +4,7 @@ Local, offline sketching app: infinite canvas for quick sketches with a mouse or
 Runs in the browser (Vite + React + TypeScript, Canvas 2D) and as a macOS desktop app (Tauri v2).
 Product spec: `SPEC.md`. User-facing docs and controls: `README.md`.
 
-_Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully working state._
+_Last updated: 2026-12-16. Git tag `working-2026-11-05` marks the earlier fully working state._
 
 ## Working features (all verified in a real browser)
 - **Drawing:** pen (perfect-freehand, pressure simulated from speed), line, arrow, rectangle, ellipse
@@ -12,6 +12,10 @@ _Last updated: 2026-12-03. Git tag `working-2026-11-05` marks the earlier fully 
   **Text lists:** plain characters in the text (`• ` / `1. `, 4-space indent per level; `textList.ts`, pure):
   Enter continues (empty item outdents, then ends the list), Tab/⇧Tab indent, `- `/`* ` + space → bullet, Backspace after a marker removes it,
   ⌘⇧8 / ⌘⇧7 or the list buttons (Text bar while typing via `toggleListInEditor`; selection bar → `Engine.setTextList`, whole item, one undo step); numbers renumber per level.
+- **Text inside rect/ellipse:** double-click inside one (Select, or the rect/ellipse tool; hollow shapes too: `Engine.textBoxAt`)
+  → `ShapeItem.text`, edited with the box-text overlay (`Editing` kind `'shape'`), centered + wrapped (`draw.ts`
+  `shapeTextLines`/`shapeTextWidth`, ellipse uses 70% inner width), font `nodeFontSize(size)`; commit grows the height evenly
+  (`fitShapeHeight`) through `withConnectors` so stuck lines follow. Empty text removes the field.
 - **Shape pen (S):** freehand stroke that auto-corrects on lift (`recognize.ts`, pure): line / one-stroke arrow
   (double-headed too) / axis-aligned rect / ellipse → real `shape` items; other 3–6 corner polygons → a straight-edged
   `stroke`; anything else (or < 24 screen px) stays freehand. Pen (B) never corrects.

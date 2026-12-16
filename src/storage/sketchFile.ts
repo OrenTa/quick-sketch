@@ -110,7 +110,7 @@ export function isValidItem(raw: unknown): raw is SceneItem {
     case 'stroke':
       return nums(o, ['size']) && isPoints(o.points, 3)
     case 'shape':
-      return ['line', 'arrow', 'rect', 'ellipse'].includes(o.shape as string) && nums(o, ['size', 'x1', 'y1', 'x2', 'y2'])
+      return ['line', 'arrow', 'rect', 'ellipse'].includes(o.shape as string) && nums(o, ['size', 'x1', 'y1', 'x2', 'y2']) && (o.text === undefined || str(o.text))
     case 'text':
       return str(o.text) && nums(o, ['x', 'y', 'fontSize', 'width', 'height'])
     case 'curve':
