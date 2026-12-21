@@ -4,7 +4,7 @@ Local, offline sketching app: infinite canvas for quick sketches with a mouse or
 Runs in the browser (Vite + React + TypeScript, Canvas 2D) and as a macOS desktop app (Tauri v2).
 Product spec: `SPEC.md`. User-facing docs and controls: `README.md`.
 
-_Last updated: 2026-12-16. Git tag `working-2026-11-05` marks the earlier fully working state._
+_Last updated: 2026-12-21. Git tag `working-2026-11-05` marks the earlier fully working state._
 
 ## Working features (all verified in a real browser)
 - **Drawing:** pen (perfect-freehand, pressure simulated from speed), line, arrow, rectangle, ellipse
@@ -113,6 +113,17 @@ _Last updated: 2026-12-16. Git tag `working-2026-11-05` marks the earlier fully 
 - **Clear screen (X / burst button):** removes every item in one undo step, then `toys/clearAnimation.ts` plays a random show
   (explode / rain / dissolve / vortex / wind / pop; poses in `toys/clearFx.ts`, drawn as renderer "ghosts"). Visual only; undo/new doc cancels it. Also clears the marble run (spouts + machines) and every ball/marble (not undoable — toys aren't saved).
 - **Fill color:** selection bar Fill swatches (`StyleChange.fill`, null removes) for boxes, rect/ellipse, icons, closed drawings.
+- **Sticky notes (N):** a `node` with `shape: 'sticky'` (so connectors, editing, wrap and resize come free): paper = `fill`
+  (default `STICKY_DEFAULT`, new notes take store `stickyColor` via `EngineHooks.getStickyColor`, bottom `StickyBar`), no border,
+  soft shadow + darker top strip (`draw.ts` `drawSticky`), ignores `sketchy`; `fitNodeHeight` grows stickies downward only.
+  Excluded from `selectionHasNodes` (no box-shape buttons).
+- **Stamps:** selection bar stamp button → `storage/stamps.ts` (`useStampStore`, localStorage `quick-sketch:stamps`, items +
+  160 px PNG thumb, max 40). Toolbar `StampMenu` → `Engine.insertItems` (fresh copies centered in the view, one undo step, selected).
+  Copying with new ids + relinking arrows/stuck lines is `clone.ts` `cloneItems` (also used by Duplicate). Pictures a stamp
+  uses are kept by the startup cleanup (`collectUnusedAssets(stampAssetIds())`).
+- **Image crop + opacity:** `ImageItem.crop` (visible part as 0..1 fractions of the full picture) and `opacity` (0.05..1).
+  Selection bar: Crop (one picture) runs the area-capture mode (`Engine.startCrop`, `cropping` in EngineState → hint),
+  `imageCrop.ts` `cropImage` keeps the scale; ↺ = `uncropImage`; Opacity slider coalesces into one undo step per drag.
 - **Icons (U):** 20 simple line icons (`IconItem`, SVG path data in `lineIcons.ts`, drawn via Path2D on a 24-grid,
   uniform scale); click to place / drag to size; resize keeps aspect; fillable. Arrows snap to their box edges but
   don't "attach" (only Box-tool flowchart boxes have attached connectors).
@@ -124,7 +135,7 @@ _Last updated: 2026-12-16. Git tag `working-2026-11-05` marks the earlier fully 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (255: paratroopers, text lists, attach, rough, marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
+npm test               # vitest unit tests (262: clone, image crop, paratroopers, text lists, attach, rough, marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}

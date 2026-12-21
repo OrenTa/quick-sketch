@@ -1,15 +1,16 @@
 import { BRUSH_SIZES, HIGHLIGHT_PALETTE, PALETTE, useAppStore } from '../store'
 import type { CurveParams } from '../engine/curves'
-import type { CurveFamily } from '../engine/types'
+import type { CurveFamily, SceneItem } from '../engine/types'
 import { CurvesMenu } from './CurvesMenu'
 import { FlowMenu } from './FlowMenu'
 import { IconMenu } from './IconMenu'
+import { StampMenu } from './StampMenu'
 import { ExportMenu } from './ExportMenu'
 import type { StyleChange } from '../engine/Engine'
 import type { Tool } from '../engine/types'
 import { PLAY_TOOLS, PlayMenu } from './PlayMenu'
 import { PopoverButton, ToolGroup, type GroupTool } from './ToolGroup'
-import { ArrowIcon, FillIcon, CopyAreaIcon, EllipseIcon, HighlighterIcon, EraserIcon, LaserIcon, LineIcon, PenIcon, RectIcon, ShapePenIcon, SelectIcon, SketchyIcon, TextIcon } from './icons'
+import { ArrowIcon, FillIcon, CopyAreaIcon, EllipseIcon, HighlighterIcon, EraserIcon, LaserIcon, LineIcon, PenIcon, StickyIcon, RectIcon, ShapePenIcon, SelectIcon, SketchyIcon, TextIcon } from './icons'
 
 const TOOLS: GroupTool[] = [
   { tool: 'select', label: 'Select', key: 'V', icon: SelectIcon },
@@ -41,6 +42,7 @@ const LAYOUT: ({ single: GroupTool } | { group: string; tools: GroupTool[] })[] 
 export const TOOL_KEYS: Record<string, Tool> = {
   ...Object.fromEntries([...TOOLS, ...PLAY_TOOLS].map((t) => [t.key.toLowerCase(), t.tool])),
   f: 'node',
+  n: 'sticky',
   u: 'icon',
 }
 
@@ -58,9 +60,11 @@ interface Props {
   onDrop(): void
   /** Clear the whole drawing with a random fun animation. */
   onClear(): void
+  /** Add a saved stamp to the view. */
+  onInsertStamp(items: SceneItem[]): void
 }
 
-export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onOpenFile, capturing, onAddCurve, onDrop, onClear }: Props) {
+export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onOpenFile, capturing, onAddCurve, onDrop, onClear, onInsertStamp }: Props) {
   const tool = useAppStore((s) => s.tool)
   const highlighting = tool === 'highlighter'
   const color = useAppStore((s) => (s.tool === 'highlighter' ? s.highlightColor : s.color))
@@ -82,7 +86,11 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onO
         )
       })}
       <FlowMenu />
+      <button className={tool === 'sticky' ? 'active' : ''} title="Sticky note — click to add one and type (N)" onClick={() => setTool('sticky')}>
+        <StickyIcon />
+      </button>
       <IconMenu />
+      <StampMenu onInsert={onInsertStamp} />
       <CurvesMenu onAdd={onAddCurve} />
       <PlayMenu onDrop={onDrop} onClear={onClear} />
 

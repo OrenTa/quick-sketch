@@ -1,3 +1,4 @@
+import { stampAssetIds } from './stamps'
 import { newId } from '../engine/id'
 import { create } from 'zustand'
 import type { Engine } from '../engine/Engine'
@@ -102,7 +103,7 @@ export class SketchManager {
   /** Open the last sketch (or the most recent, or a fresh one). */
   async init(): Promise<void> {
     // Nothing has been edited yet, so no undo history can need a deleted picture: safe to clean up.
-    await collectUnusedAssets().catch((err: unknown) => console.error('Image cleanup failed', err))
+    await collectUnusedAssets(stampAssetIds()).catch((err: unknown) => console.error('Image cleanup failed', err))
     const summaries = await listSketches()
     if (this.disposed) return
     useSketchStore.setState({ summaries })

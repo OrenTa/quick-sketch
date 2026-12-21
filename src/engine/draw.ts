@@ -1,5 +1,5 @@
 import { curveGeometry, curveLineWidth, rainbowColor, type Pt } from './curves'
-import { NODE_PAD, flowLineWidth, nodeFontSize, nodeHeightForLines, nodeTextWidth, polylineMidpoint, wrapText } from './flow'
+import { NODE_PAD, STICKY_DEFAULT, flowLineWidth, nodeFontSize, nodeHeightForLines, nodeTextWidth, polylineMidpoint, wrapText } from './flow'
 import { arrowHeadSize } from './geometry'
 import { connectorHeads, lineWithHeads, shapeHeads, shapeHeadLength, strokeLineParts, type LineParts } from './heads'
 import { drawIcon } from './lineIcons'
@@ -52,7 +52,9 @@ export function nodeLines(node: NodeItem): string[] {
 export function fitNodeHeight(node: NodeItem): NodeItem {
   const lines = wrapText(node.text, nodeTextWidth(node), measurer(nodeFontSize(node.size)))
   const needed = nodeHeightForLines(node.shape, Math.max(1, lines.length), nodeFontSize(node.size), LINE_HEIGHT)
-  return needed > node.height ? { ...node, height: needed, y: node.y - (needed - node.height) / 2 } : node
+  if (needed <= node.height) return node
+  // A sticky note grows downward, like paper; other boxes grow evenly to keep their arrows straight.
+  return { ...node, height: needed, y: node.shape === 'sticky' ? node.y : node.y - (needed - node.height) / 2 }
 }
 
 /** Rectangles and ellipses can hold text (double-click to write inside). */
@@ -270,7 +272,7 @@ function buildNodePath(node: NodeItem): Path2D {
     p.lineTo(x, y + h / 2)
     p.closePath()
   } else {
-    p.roundRect(x, y, w, h, node.shape === 'terminal' ? h / 2 : 6)
+    p.roundRect(x, y, w, h, node.shape === 'terminal' ? h / 2 : node.shape === 'sticky' ? 3 : 6)
   }
   return p
 }
@@ -350,7 +352,7 @@ function strokeLinePartsRough(ctx: CanvasRenderingContext2D, item: SketchyItem, 
 function nodeOutline(node: NodeItem): XY[] {
   const { x, y, width: w, height: h } = node
   if (node.shape === 'decision') return [[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]]
-  if (node.shape === 'process') return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+  if (node.shape === 'process' || node.shape === 'sticky') return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
   // Pill: two half circles joined by straight sides, sampled finely enough to wave smoothly.
   const r = Math.min(h / 2, w / 2)
   const pts: XY[] = []
@@ -381,6 +383,7 @@ function roughShapePath(item: ShapeItem): Path2D {
 }
 
 function drawNode(ctx: CanvasRenderingContext2D, node: NodeItem, path: Path2D | null, hideText: boolean): void {
+  if (node.shape === 'sticky') return drawSticky(ctx, node, path, hideText)
   const outline = (p: Path2D) => (node.sketchy ? roughNodePath(node, flowLineWidth(node.size)) : p)
   if (path && node.fill) {
     ctx.fillStyle = node.fill
@@ -416,6 +419,45 @@ function drawNode(ctx: CanvasRenderingContext2D, node: NodeItem, path: Path2D | 
   ctx.textBaseline = 'middle'
   lines.forEach((line, i) => ctx.fillText(line, cx, top + (i + 0.5) * lh))
   ctx.textAlign = 'start'
+}
+
+/** Sticky note: colored paper with a soft shadow and a slightly darker top strip; no border. */
+function drawSticky(ctx: CanvasRenderingContext2D, node: NodeItem, path: Path2D | null, hideText: boolean): void {
+  const { x, y, width: w, height: h } = node
+  if (path) {
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.18)'
+    ctx.shadowBlur = 10 * ctxScale(ctx)
+    ctx.shadowOffsetY = 3 * ctxScale(ctx)
+    ctx.fillStyle = node.fill ?? STICKY_DEFAULT
+    ctx.fill(path)
+    ctx.restore()
+    // Top strip where the note would be glued: a touch darker.
+    ctx.save()
+    ctx.clip(path)
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.05)'
+    ctx.fillRect(x, y, w, Math.min(h, 14))
+    ctx.restore()
+  }
+  if (hideText) return
+  const lines = nodeLines(node)
+  if (lines.length === 0) return
+  const fs = nodeFontSize(node.size)
+  const lh = fs * LINE_HEIGHT
+  const cx = x + w / 2
+  const top = y + h / 2 - (lines.length * lh) / 2
+  ctx.fillStyle = node.color
+  ctx.font = cssFont(fs)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  lines.forEach((line, i) => ctx.fillText(line, cx, top + (i + 0.5) * lh))
+  ctx.textAlign = 'start'
+}
+
+/** Screen pixels per world unit for this context (shadows are measured in screen pixels). */
+function ctxScale(ctx: CanvasRenderingContext2D): number {
+  const m = ctx.getTransform()
+  return Math.hypot(m.a, m.b) || 1
 }
 
 function drawConnector(ctx: CanvasRenderingContext2D, conn: ConnectorItem, hideLabel: boolean): void {
@@ -510,7 +552,17 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: SceneItem, geom: G
       if (bitmap) {
         ctx.imageSmoothingEnabled = true
         ctx.imageSmoothingQuality = 'high'
-        ctx.drawImage(bitmap, item.x, item.y, item.width, item.height)
+        const alpha = ctx.globalAlpha
+        if (item.opacity !== undefined) ctx.globalAlpha = alpha * item.opacity
+        const c = item.crop
+        if (c) {
+          const bw = bitmap.width
+          const bh = bitmap.height
+          ctx.drawImage(bitmap, c.x * bw, c.y * bh, c.w * bw, c.h * bh, item.x, item.y, item.width, item.height)
+        } else {
+          ctx.drawImage(bitmap, item.x, item.y, item.width, item.height)
+        }
+        ctx.globalAlpha = alpha
       } else {
         // Still loading (or missing): a light placeholder box in its place.
         ctx.fillStyle = 'rgba(0, 0, 0, 0.05)'

@@ -116,9 +116,14 @@ export interface ImageItem extends ItemBase {
   y: number
   width: number
   height: number
+  /** Only part of the picture is shown: a rectangle as fractions (0..1) of the full picture. Absent = all of it. */
+  crop?: { x: number; y: number; w: number; h: number }
+  /** See-through amount, 0.05..1. Absent = fully opaque. */
+  opacity?: number
 }
 
-export type NodeShape = 'process' | 'decision' | 'terminal'
+/** Flowchart box shapes; 'sticky' is a sticky note (colored paper, no border, soft shadow). */
+export type NodeShape = 'process' | 'decision' | 'terminal' | 'sticky'
 export type Side = 'top' | 'right' | 'bottom' | 'left'
 
 /** A flowchart box with centered, wrapped text. */
@@ -218,7 +223,7 @@ export type SceneItem =
 /** Items that can carry a `fill` color (whether this one is actually closed is up to fill.ts). */
 export type FillableItem = StrokeItem | ShapeItem | CurveItem | NodeItem | IconItem
 
-export type Tool = 'select' | 'pen' | 'shapepen' | 'highlighter' | ShapeKind | 'text' | 'node' | 'icon' | 'ball' | 'marble' | 'cannon' | 'paddle' | 'laser' | 'eraser' | 'fill'
+export type Tool = 'select' | 'pen' | 'shapepen' | 'highlighter' | ShapeKind | 'text' | 'node' | 'sticky' | 'icon' | 'ball' | 'marble' | 'cannon' | 'paddle' | 'laser' | 'eraser' | 'fill'
 
 export const SHAPE_KINDS: readonly ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse']
 

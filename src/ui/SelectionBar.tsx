@@ -1,8 +1,9 @@
-import type { JSX } from 'react'
+import { useRef, type JSX } from 'react'
 import type { AlignEdge } from '../engine/align'
 import type { Engine } from '../engine/Engine'
 import type { LineRoute } from '../engine/types'
 import { FILL_PALETTE, useAppStore } from '../store'
+import { useStampStore } from '../storage/stamps'
 import { HeadPicker } from './HeadPicker'
 import { TextStyleButtons } from './TextBar'
 import { NODE_SHAPES } from './FlowMenu'
@@ -14,6 +15,9 @@ import {
   AlignRightIcon,
   AlignTopIcon,
   BackIcon,
+  CropIcon,
+  StampIcon,
+  UncropIcon,
   CurvedIcon,
   DuplicateIcon,
   ElbowIcon,
@@ -39,12 +43,19 @@ const ALIGN: { edge: AlignEdge; label: string; keys: string; icon: () => JSX.Ele
 ]
 
 /** Actions for the current selection (top-right), plus box-shape / arrow-style buttons for flowcharts. */
-export function SelectionBar({ engine, count }: { engine: Engine; count: number }) {
+export function SelectionBar({ engine, count, onToast }: { engine: Engine; count: number; onToast(msg: string): void }) {
   const hasNodes = useAppStore((s) => s.selectionHasNodes)
   const route = useAppStore((s) => s.selectionRoute)
   const fillable = useAppStore((s) => s.selectionFillable)
   const heads = useAppStore((s) => s.selectionHeads)
   const text = useAppStore((s) => s.selectionText)
+  const image = useAppStore((s) => s.selectionImage)
+  const opacityGesture = useRef('opacity')
+  const cropping = useAppStore((s) => s.cropping)
+  const saveStamp = async () => {
+    const ok = await useStampStore.getState().add(engine.getSelectedItems())
+    onToast(ok ? 'Saved as a stamp — find it under the stamp button in the toolbar' : "Couldn't save the stamp (browser storage is full)")
+  }
   return (
     <div className="bar selection-bar" onPointerDown={keepCanvasFocus}>
       <span className="selection-count">{count === 1 ? '1 item' : `${count} items`}</span>
@@ -100,6 +111,34 @@ export function SelectionBar({ engine, count }: { engine: Engine; count: number 
           <div className="sep" />
         </>
       )}
+      {image && (
+        <>
+          {image.single && (
+            <button className={cropping ? 'active' : ''} title="Crop — drag over the part of the picture to keep" onClick={() => (cropping ? engine.cancelAreaCapture() : engine.startCrop())}>
+              <CropIcon />
+            </button>
+          )}
+          {image.cropped && (
+            <button title="Show the whole picture again" onClick={() => engine.resetCrop()}>
+              <UncropIcon />
+            </button>
+          )}
+          <span className="selection-count">Opacity</span>
+          <input
+            type="range"
+            className="image-opacity"
+            aria-label="Picture opacity"
+            title="How see-through the picture is"
+            min={0.05}
+            max={1}
+            step={0.05}
+            value={image.opacity ?? 1}
+            onPointerDown={() => (opacityGesture.current = `opacity-${Date.now()}`)}
+            onChange={(e) => engine.setImageOpacity(Number(e.target.value), opacityGesture.current)}
+          />
+          <div className="sep" />
+        </>
+      )}
       {count >= 2 && (
         <>
           {ALIGN.map(({ edge, label, keys, icon: AlignIcon }) => (
@@ -115,6 +154,9 @@ export function SelectionBar({ engine, count }: { engine: Engine; count: number 
       </button>
       <button title="Send to back (⌘⇧[)" onClick={() => engine.arrangeSelection('back')}>
         <BackIcon />
+      </button>
+      <button title="Save as a stamp, to add again in any sketch" onClick={() => void saveStamp()}>
+        <StampIcon />
       </button>
       <button title="Duplicate (⌘D)" onClick={() => engine.duplicateSelection()}>
         <DuplicateIcon />

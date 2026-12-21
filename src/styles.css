@@ -50,6 +50,7 @@ body,
 }
 .bar-top {
   top: 16px;
+  z-index: 3; /* its menus open over the selection bar */
 }
 .bar-bottom {
   bottom: 16px;
@@ -831,4 +832,40 @@ textarea {
   pointer-events: none;
   white-space: normal;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+/* ---- stamps ---- */
+.stamp-tile {
+  position: relative;
+}
+.stamp-tile .curve-tile {
+  width: 100%;
+}
+.stamp-menu .curves-grid {
+  grid-template-columns: repeat(3, 1fr);
+}
+.stamp-tile img {
+  width: 92px;
+  height: 72px;
+  object-fit: contain;
+}
+.stamp-tile .stamp-delete {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 20px;
+  height: 20px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0;
+}
+.stamp-tile:hover .stamp-delete {
+  opacity: 1;
+}
+.image-opacity {
+  width: 80px;
+  margin: 0 4px;
 }

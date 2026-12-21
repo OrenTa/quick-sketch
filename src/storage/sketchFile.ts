@@ -118,7 +118,7 @@ export function isValidItem(raw: unknown): raw is SceneItem {
     case 'image':
       return str(o.assetId) && nums(o, ['x', 'y', 'width', 'height'])
     case 'node':
-      return ['process', 'decision', 'terminal'].includes(o.shape as string) && str(o.text) && nums(o, ['x', 'y', 'width', 'height', 'size'])
+      return ['process', 'decision', 'terminal', 'sticky'].includes(o.shape as string) && str(o.text) && nums(o, ['x', 'y', 'width', 'height', 'size'])
     case 'connector':
       return isPoints(o.points, 2) && isEnd(o.from) && isEnd(o.to) && nums(o, ['size']) && str(o.label)
     case 'icon':

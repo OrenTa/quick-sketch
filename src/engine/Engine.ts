@@ -1,11 +1,14 @@
 import { alignOffsets, type AlignEdge } from './align'
 import { canFill, fillTargetAt } from './fill'
 import { newId } from './id'
+import { cloneItems } from './clone'
+import { clampOpacity, cropImage, uncropImage } from './imageCrop'
 import { fitRect, screenToWorld, visibleWorldRect, worldToScreen, zoomAt } from './camera'
 import { CURVES, curveGeometry, type CurveParams } from './curves'
 import { LINE_HEIGHT, fitNodeHeight, fitShapeHeight, isTextBox, labelFontSize, measureLabel, measureText, shapeBox, shapeTextWidth } from './draw'
 import {
   DEFAULT_NODE_SIZE,
+  STICKY_DEFAULT,
   SIDES,
   flowLineWidth,
   bestSide,
@@ -93,6 +96,10 @@ export interface EngineState {
   selectionFillable: boolean
   /** Ends of the selected lines / arrows: each is the shared head, or null when they differ. Null when no line is selected. */
   selectionHeads: { start: LineHead | null; end: LineHead | null } | null
+  /** Selected pictures: shared opacity (null = mixed), and whether exactly one is selected (crop) and it is cropped. Null when no picture is selected. */
+  selectionImage: { opacity: number | null; single: boolean; cropped: boolean } | null
+  /** Crop mode is on (dragging a rectangle over a picture). */
+  cropping: boolean
   /** Size and weight of the selected text items (null where they differ). Null when no text is selected. */
   selectionText: { fontSize: number | null; bold: boolean | null; list: ListKind | null } | null
 }
@@ -121,6 +128,8 @@ export interface EngineHooks {
   getFlowStyle?(): { shape: NodeShape; routing: LineRoute }
   /** New lines, shapes, boxes and flowchart arrows get the hand-drawn look. */
   isSketchy?(): boolean
+  /** Paper color for new sticky notes. */
+  getStickyColor?(): string
   /** Which icon the Icon tool places. */
   getIconKind?(): IconKind
   /** Bounciness (0–0.95) for the next ball dropped with the ball tool. */
@@ -309,6 +318,8 @@ export class Engine {
   private hover: [number, number] | null = null
   private spaceDown = false
   private gesture: { startZoom: number } | null = null
+  /** The area capture running right now is for cropping a picture. */
+  private cropping = false
 
   /** When true, keyboard shortcuts are ignored (e.g. a modal is open). */
   inputSuspended = false
@@ -872,40 +883,87 @@ export class Engine {
   duplicateSelection(): void {
     if (this.selected.size === 0 || this.busy) return
     const d = DUPLICATE_OFFSET_PX / this.camera.zoom
-    const m = translation(d, d)
-    const selection = this.selectedItems()
-    const newIds = new Map(selection.map((i) => [i.id, newId()]))
-    const copiedNodes = new Set(selection.filter((i) => i.type === 'node').map((i) => i.id))
-    const copies: SceneItem[] = []
-    for (const item of selection) {
-      if (item.type === 'connector') {
-        // Copy an arrow only if its boxes are copied too; it then connects the copies.
-        const remap = (end: ConnectorEnd): ConnectorEnd | null =>
-          'nodeId' in end
-            ? copiedNodes.has(end.nodeId)
-              ? { nodeId: newIds.get(end.nodeId)!, side: end.side }
-              : null
-            : { x: end.x + d, y: end.y + d }
-        const from = remap(item.from)
-        const to = remap(item.to)
-        if (from && to) copies.push({ ...transformItem(item, m), id: newIds.get(item.id)!, from, to })
-      } else {
-        let copy: SceneItem = { ...transformItem(item, m), id: newIds.get(item.id)! }
-        // A copied line stays stuck only to things copied with it (then to the copies).
-        if (copy.type === 'shape' && (copy.startAttach || copy.endAttach)) {
-          const { startAttach, endAttach, ...rest } = copy
-          const remap = (a: typeof startAttach) => (a && newIds.has(a.itemId) ? { ...a, itemId: newIds.get(a.itemId)! } : null)
-          const s = remap(startAttach)
-          const e = remap(endAttach)
-          copy = { ...rest, ...(s ? { startAttach: s } : {}), ...(e ? { endAttach: e } : {}) }
-        }
-        copies.push(copy)
-      }
+    const copies = cloneItems(this.selectedItems(), d, d)
+    this.scene.addItems(copies)
+    this.setSelection(copies.map((c) => c.id))
+  }
+
+  // ---- stamps ----------------------------------------------------------------------
+
+  /**
+   * Add a saved stamp (or any group of items): fresh copies centered in the view, as one undo
+   * step, selected and ready to move. Switches to Select.
+   */
+  insertItems(items: readonly SceneItem[]): void {
+    if (this.busy || items.length === 0) return
+    const b = unionRects(items.map(itemBounds))
+    if (!b) return
+    const view = visibleWorldRect(this.camera, this.width, this.height)
+    const dx = (view.minX + view.maxX) / 2 - (b.minX + b.maxX) / 2
+    const dy = (view.minY + view.maxY) / 2 - (b.minY + b.maxY) / 2
+    const copies = cloneItems(items, dx, dy)
+    if (!copies.length) return
+    this.scene.addItems(copies)
+    if (this.tool !== 'select') {
+      this.tool = 'select'
+      this.hooks.onRequestTool('select')
+      this.updateCursor()
     }
-    const lookup = (id: string) => copies.find((c): c is NodeItem => c.id === id && c.type === 'node')
-    const routed = copies.map((c) => (c.type === 'connector' ? rerouteConnector(c, lookup) : c))
-    this.scene.addItems(routed)
-    this.setSelection(routed.map((c) => c.id))
+    this.setSelection(copies.map((c) => c.id))
+  }
+
+  // ---- pictures ----------------------------------------------------------------------
+
+  /** Make the selected pictures see-through (1 = solid). Pass the same `coalesceKey` while a slider drags. */
+  setImageOpacity(opacity: number, coalesceKey?: string): void {
+    if (this.busy) return
+    const v = clampOpacity(opacity)
+    const changed = this.selectedItems()
+      .filter((i): i is ImageItem => i.type === 'image' && (i.opacity ?? 1) !== v)
+      .map((i) => {
+        const { opacity: _o, ...rest } = i
+        return v >= 1 ? rest : { ...rest, opacity: v }
+      })
+    if (changed.length) this.scene.updateItems(changed, { coalesceKey })
+  }
+
+  /** Crop mode for the one selected picture: the user drags a rectangle over it. Esc cancels. */
+  startCrop(): boolean {
+    const [item] = this.selectedItems()
+    if (this.selected.size !== 1 || item?.type !== 'image') return false
+    const started = this.startAreaCapture((area) => {
+      this.cropping = false
+      this.emitState()
+      const img = this.itemById(item.id)
+      if (!area || img?.type !== 'image') return
+      const next = cropImage(img, area, 4 / this.camera.zoom)
+      if (next) this.scene.updateItems(this.withConnectors([next]))
+    })
+    if (started) {
+      this.cropping = true
+      this.emitState()
+    }
+    return started
+  }
+
+  /** Show the whole of the selected pictures again. One undo step. */
+  resetCrop(): void {
+    if (this.busy) return
+    const changed = this.selectedItems()
+      .filter((i): i is ImageItem => i.type === 'image' && !!i.crop)
+      .map(uncropImage)
+    if (changed.length) this.scene.updateItems(this.withConnectors(changed))
+  }
+
+  private selectionImageState(): EngineState['selectionImage'] {
+    const images = this.selectedItems().filter((i): i is ImageItem => i.type === 'image')
+    if (!images.length) return null
+    const o = images[0].opacity ?? 1
+    return {
+      opacity: images.every((i) => (i.opacity ?? 1) === o) ? o : null,
+      single: this.selected.size === 1,
+      cropped: images.some((i) => !!i.crop),
+    }
   }
 
   // ---- flowcharts ----------------------------------------------------------------
@@ -1089,7 +1147,9 @@ export class Engine {
 
   private placeNode(shape: NodeShape, cx: number, cy: number, style: { color: string; size: number }, size?: { width: number; height: number }): NodeItem {
     const { width, height } = size ?? DEFAULT_NODE_SIZE[shape]
-    return { id: newId(), type: 'node', shape, color: style.color, size: style.size, x: cx - width / 2, y: cy - height / 2, width, height, text: '', ...this.sketchyFlag() }
+    const base = { id: newId(), type: 'node' as const, shape, color: style.color, size: style.size, x: cx - width / 2, y: cy - height / 2, width, height, text: '' }
+    if (shape === 'sticky') return { ...base, fill: this.hooks.getStickyColor?.() ?? STICKY_DEFAULT }
+    return { ...base, ...this.sketchyFlag() }
   }
 
   /** Add new flow items as one undo step, select `focus` and start typing in it. */
@@ -1316,9 +1376,10 @@ export class Engine {
       return
     }
 
-    if (this.tool === 'node') {
+    if (this.tool === 'node' || this.tool === 'sticky') {
       this.canvas.setPointerCapture(e.pointerId)
-      this.flow = { kind: 'place', pointerId: e.pointerId, start: [wx, wy], end: [wx, wy], shape: this.flowStyle().shape }
+      const shape = this.tool === 'sticky' ? 'sticky' : this.flowStyle().shape
+      this.flow = { kind: 'place', pointerId: e.pointerId, start: [wx, wy], end: [wx, wy], shape }
       this.glueTargets = this.alignTargets()
       this.glue = null
       this.requestRender()
@@ -2563,7 +2624,9 @@ export class Engine {
       zoom: this.camera.zoom,
       selectionCount: this.selected.size,
       selectedCurve: this.selectedCurve(),
-      selectionHasNodes: this.selectedItems().some((i) => i.type === 'node'),
+      selectionHasNodes: this.selectedItems().some((i) => i.type === 'node' && i.shape !== 'sticky'),
+      selectionImage: this.selectionImageState(),
+      cropping: this.cropping,
       selectionRoute: this.selectionRoute(),
       selectionFillable: this.selectedItems().some((i) => this.canFillItem(i)),
       selectionHeads: this.selectionHeads(),

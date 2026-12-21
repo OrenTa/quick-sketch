@@ -447,3 +447,35 @@ export const NumberListIcon = () => (
     <path d="M3.8 14.2c.3-.8 2.6-.9 2.4.6-.1.8-2.4 2-2.4 3.2h2.6" strokeWidth="1.5" />
   </Icon>
 )
+
+/** Square note with a folded corner. */
+export const StickyIcon = () => (
+  <Icon>
+    <path d="M15 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10z" />
+    <path d="M15 21v-4a2 2 0 0 1 2-2h4" />
+  </Icon>
+)
+
+/** Rubber stamp. */
+export const StampIcon = () => (
+  <Icon>
+    <path d="M9 13V9.5a3 3 0 1 1 6 0V13" />
+    <path d="M4 17a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v1H4z" />
+    <path d="M5 21h14" />
+  </Icon>
+)
+
+export const CropIcon = () => (
+  <Icon>
+    <path d="M6 2v14a2 2 0 0 0 2 2h14" />
+    <path d="M18 22V8a2 2 0 0 0-2-2H2" />
+  </Icon>
+)
+
+/** Crop frame with a back arrow: show the whole picture again. */
+export const UncropIcon = () => (
+  <Icon>
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+    <path d="M3 3v5h5" />
+  </Icon>
+)

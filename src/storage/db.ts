@@ -138,9 +138,10 @@ export function referencedAssetIds(docs: Iterable<Pick<SketchDoc, 'items'>>): Se
  * deleted image back — so it runs at startup, before anything has been edited.
  * Returns how many were removed.
  */
-export async function collectUnusedAssets(): Promise<number> {
+export async function collectUnusedAssets(keep: Iterable<string> = []): Promise<number> {
   const d = await db()
   const used = referencedAssetIds(await d.getAll('sketches'))
+  for (const id of keep) used.add(id)
   const tx = d.transaction('assets', 'readwrite')
   let removed = 0
   for (const id of await tx.store.getAllKeys()) {

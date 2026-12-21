@@ -29,6 +29,7 @@ import { TextEditor } from './ui/TextEditor'
 import { TextBar } from './ui/TextBar'
 import { TOOL_KEYS, ToolBar, keepCanvasFocus } from './ui/ToolBar'
 import { BallBar } from './ui/BallBar'
+import { StickyBar } from './ui/StickyBar'
 import { MarbleBar } from './ui/MarbleBar'
 import { FastTooltips } from './ui/FastTooltips'
 
@@ -48,6 +49,7 @@ export function App() {
   const canRedo = useAppStore((s) => s.canRedo)
   const zoom = useAppStore((s) => s.zoom)
   const selectedCurve = useAppStore((s) => s.selectedCurve)
+  const cropping = useAppStore((s) => s.cropping)
   const pencilSoundOn = useAppStore((s) => s.pencilSound)
   const [pencil] = useState(() => new PencilSound())
   const [bounce] = useState(() => new BounceSound())
@@ -74,6 +76,7 @@ export function App() {
       },
       isSketchy: () => useAppStore.getState().sketchy,
       getIconKind: () => useAppStore.getState().iconKind,
+      getStickyColor: () => useAppStore.getState().stickyColor,
       getBallBounce: () => useAppStore.getState().ballBounce,
       getMarbleTool: () => useAppStore.getState().marbleTool,
       onDocumentChange: (kind) => mgr?.markDirty(kind),
@@ -414,13 +417,14 @@ export function App() {
         capturing={capturing}
         onDrop={() => engine?.dropItems()}
         onClear={clearScreen}
+        onInsertStamp={(items) => engine?.insertItems(items)}
         onAddCurve={(family, params, rainbow, label) => {
           engine?.addCurve(family, params, rainbow)
           setToast(label)
         }}
       />
       {engine && selectionCount > 0 && tool === 'select' && !galleryOpen && !textEdit && (
-        <SelectionBar engine={engine} count={selectionCount} />
+        <SelectionBar engine={engine} count={selectionCount} onToast={setToast} />
       )}
       <FastTooltips />
       {dragging && <div className="drop-hint">Drop an image to add it, or a sketch file to open it</div>}
@@ -428,6 +432,13 @@ export function App() {
         <CurvePanel engine={engine} curve={selectedCurve} />
       )}
       {capturing && <div className="hint">Drag over the area to copy · Esc to cancel</div>}
+      {cropping && <div className="hint">Drag over the picture to keep that part · Esc to cancel</div>}
+      {tool === 'sticky' && !capturing && !galleryOpen && (
+        <>
+          <div className="hint">Click to add a sticky note and start typing · drag to make a bigger one</div>
+          <StickyBar />
+        </>
+      )}
       {tool === 'ball' && !capturing && (
         <div className="hint">Click to drop a ball · drag and let go to throw · Esc clears</div>
       )}

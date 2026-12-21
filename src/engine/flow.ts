@@ -26,7 +26,11 @@ export const DEFAULT_NODE_SIZE: Record<NodeShape, { width: number; height: numbe
   process: { width: 160, height: 80 },
   decision: { width: 160, height: 110 },
   terminal: { width: 160, height: 64 },
+  sticky: { width: 180, height: 180 },
 }
+
+/** Paper color of a sticky note with no fill set. */
+export const STICKY_DEFAULT = '#ffec99'
 
 /** Brush size (S/M/L) → box text size. */
 export function nodeFontSize(size: number): number {

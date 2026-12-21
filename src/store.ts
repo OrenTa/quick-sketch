@@ -53,6 +53,18 @@ export const FILL_PALETTE = [
   { name: 'Silver', value: '#e9ecef' },
 ] as const
 
+/** Paper colors for sticky notes (the first is the default). */
+export const STICKY_PALETTE = [
+  { name: 'Yellow', value: '#ffec99' },
+  { name: 'Orange', value: '#ffd8a8' },
+  { name: 'Pink', value: '#fcc2d7' },
+  { name: 'Violet', value: '#e5dbff' },
+  { name: 'Blue', value: '#a5d8ff' },
+  { name: 'Green', value: '#b2f2bb' },
+  { name: 'Gray', value: '#e9ecef' },
+] as const
+
+const STICKY_COLOR_KEY = 'quick-sketch:sticky-color'
 const PENCIL_SOUND_KEY = 'quick-sketch:pencil-sound'
 const BALL_BOUNCE_KEY = 'quick-sketch:ball-bounce'
 const TEXT_SIZE_KEY = 'quick-sketch:text-size'
@@ -114,6 +126,9 @@ interface AppState extends EngineState {
   setTextSize(v: number): void
   textBold: boolean
   setTextBold(v: boolean): void
+  /** Paper color for new sticky notes. Remembered in this browser. */
+  stickyColor: string
+  setStickyColor(v: string): void
   /** Icon placed by the Icon tool. */
   iconKind: IconKind
   setIconKind(kind: IconKind): void
@@ -169,6 +184,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   selectionFillable: false,
   selectionHeads: null,
   selectionText: null,
+  selectionImage: null,
+  cropping: false,
   textSize: readNumber(TEXT_SIZE_KEY, 24),
   setTextSize: (textSize) => {
     try {
@@ -182,6 +199,21 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setTextBold: (textBold) => {
     writePref(TEXT_BOLD_KEY, textBold)
     set({ textBold })
+  },
+  stickyColor: (() => {
+    try {
+      return localStorage.getItem(STICKY_COLOR_KEY) ?? STICKY_PALETTE[0].value
+    } catch {
+      return STICKY_PALETTE[0].value
+    }
+  })(),
+  setStickyColor: (stickyColor) => {
+    try {
+      localStorage.setItem(STICKY_COLOR_KEY, stickyColor)
+    } catch {
+      // Preference just won't persist.
+    }
+    set({ stickyColor })
   },
   iconKind: 'user',
   setIconKind: (iconKind) => set({ iconKind }),
