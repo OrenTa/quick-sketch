@@ -145,12 +145,15 @@ export function routeElbow(a: Pt, aSide: Side | null, b: Pt, bSide: Side | null)
   const aH = horizontal(aSide, wide)
   const bH = horizontal(bSide, aH)
 
+  // Both ends on the same side: turn beyond the farther one, or the line would cut back through its box.
+  const between = (p: number, q: number) =>
+    aSide !== bSide || !aSide ? (p + q) / 2 : aSide === 'right' || aSide === 'bottom' ? Math.max(p, q) : Math.min(p, q)
   const mid: Pt[] = []
   if (aH && bH) {
-    const mx = (a1[0] + b1[0]) / 2
+    const mx = between(a1[0], b1[0])
     mid.push([mx, a1[1]], [mx, b1[1]])
   } else if (!aH && !bH) {
-    const my = (a1[1] + b1[1]) / 2
+    const my = between(a1[1], b1[1])
     mid.push([a1[0], my], [b1[0], my])
   } else if (aH) {
     mid.push([b1[0], a1[1]])
@@ -170,10 +173,26 @@ export function resolveEnd(end: ConnectorEnd, lookup: (id: string) => NodeItem |
   return { pt: [end.x, end.y], side: null }
 }
 
+/** The same route moved to new ends, or null when the ends didn't move by the same amount. */
+function shiftedRoute(points: Pt[], a: Pt, b: Pt): Pt[] | null {
+  if (points.length < 2) return null
+  const last = points[points.length - 1]
+  const dx = a[0] - points[0][0]
+  const dy = a[1] - points[0][1]
+  if (Math.abs(b[0] - last[0] - dx) > 0.5 || Math.abs(b[1] - last[1] - dy) > 0.5) return null
+  return Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6 ? points : points.map(([x, y]): Pt => [x + dx, y + dy])
+}
+
 /** Recompute a connector's route from the current boxes. */
 export function rerouteConnector(conn: ConnectorItem, lookup: (id: string) => NodeItem | undefined): ConnectorItem {
   const a = resolveEnd(conn.from, lookup)
   const b = resolveEnd(conn.to, lookup)
+  if (conn.laidOut) {
+    const kept = shiftedRoute(conn.points, a.pt, b.pt)
+    if (kept) return { ...conn, points: kept }
+    const { laidOut: _dropped, ...rest } = conn
+    conn = rest
+  }
   const points =
     conn.routing === 'elbow'
       ? routeElbow(a.pt, a.side, b.pt, b.side)
@@ -192,12 +211,17 @@ export function attachedConnectorIds(items: readonly SceneItem[], nodeIds: Set<s
   return items.filter((i): i is ConnectorItem => i.type === 'connector' && connectsTo(i, nodeIds)).map((i) => i.id)
 }
 
-/** Point halfway along a polyline (by length) — where a connector's label sits. */
-export function polylineMidpoint(pts: Pt[]): Pt {
+/** Where a connector's label sits (its center). */
+export function connectorLabelPoint(conn: ConnectorItem): Pt {
+  return pointAlong(conn.points, conn.laidOut?.labelAt ?? 0.5)
+}
+
+/** Point at a fraction (0..1) of a polyline's length. */
+export function pointAlong(pts: Pt[], fraction: number): Pt {
   if (pts.length === 0) return [0, 0]
   let total = 0
   for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
-  let remaining = total / 2
+  let remaining = total * fraction
   for (let i = 1; i < pts.length; i++) {
     const seg = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
     if (seg >= remaining && seg > 0) {

@@ -1,7 +1,7 @@
 import { curveGeometry, curveLineWidth, rainbowColor, type Pt } from './curves'
-import { NODE_PAD, STICKY_DEFAULT, flowLineWidth, nodeFontSize, nodeHeightForLines, nodeTextWidth, polylineMidpoint, wrapText } from './flow'
+import { NODE_PAD, STICKY_DEFAULT, flowLineWidth, nodeFontSize, nodeHeightForLines, nodeTextWidth, connectorLabelPoint, wrapText } from './flow'
 import { arrowHeadSize } from './geometry'
-import { connectorHeads, lineWithHeads, shapeHeads, shapeHeadLength, strokeLineParts, type LineParts } from './heads'
+import { connectorHeads, dashPattern, lineWithHeads, shapeHeads, shapeHeadLength, strokeLineParts, type LineParts } from './heads'
 import { drawIcon } from './lineIcons'
 import { shapeLinePoints } from './lineRoute'
 import { fillShape } from './fill'
@@ -25,7 +25,7 @@ export function cssFont(fontSize: number, bold = false): string {
 
 let measureCtx: CanvasRenderingContext2D | null = null
 
-function measurer(fontSize: number): (s: string) => number {
+export function measurer(fontSize: number): (s: string) => number {
   measureCtx ??= document.createElement('canvas').getContext('2d')!
   const ctx = measureCtx
   return (s) => {
@@ -338,7 +338,10 @@ function strokeLinePartsRough(ctx: CanvasRenderingContext2D, item: SketchyItem, 
   ctx.fillStyle = color
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
+  const dashed = item.type === 'connector' && item.dashed
+  if (dashed) ctx.setLineDash(dashPattern(lw))
   ctx.stroke(path)
+  if (dashed) ctx.setLineDash([])
   for (const poly of parts.filled) {
     ctx.beginPath()
     poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
@@ -468,10 +471,10 @@ function drawConnector(ctx: CanvasRenderingContext2D, conn: ConnectorItem, hideL
   ctx.lineWidth = lw
   const parts = lineWithHeads(pts, start, end, arrowHeadSize(lw))
   if (conn.sketchy) strokeLinePartsRough(ctx, conn, parts, conn.color)
-  else strokeLineParts(ctx, parts, conn.color)
+  else strokeLineParts(ctx, parts, conn.color, conn.dashed)
 
   if (!conn.label || hideLabel) return
-  const [mx, my] = polylineMidpoint(pts)
+  const [mx, my] = connectorLabelPoint(conn)
   const fs = labelFontSize(conn.size)
   const w = conn.labelWidth + 12
   const h = conn.labelHeight + 6

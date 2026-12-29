@@ -14,11 +14,11 @@ import {
   bestSide,
   lockToAxis,
   attachedConnectorIds,
+  connectorLabelPoint,
   connectsTo,
   nodeFontSize,
   nodeTextWidth,
   opposite,
-  polylineMidpoint,
   rerouteConnector,
   sideDir,
   sidePoint,
@@ -183,6 +183,8 @@ type Draft =
   | { pointerId: number; startTime: number; item: ShapeItem; press?: [number, number] }
 
 const FIT_PADDING = 48
+/** Room around a freshly added diagram, so the bars at the top and bottom don't cover it. */
+const DIAGRAM_PADDING = 84
 const ERASER_RADIUS_PX = 10
 /** Shapes smaller than this on screen are treated as accidental clicks and dropped. */
 const MIN_SHAPE_PX = 3
@@ -921,6 +923,33 @@ export class Engine {
     this.setSelection(copies.map((c) => c.id))
   }
 
+  /**
+   * Add a whole diagram: in the middle of the view when that spot is free, otherwise right of
+   * everything already drawn. The view moves (and zooms out if needed) to show all of it.
+   */
+  insertDiagram(items: readonly SceneItem[]): boolean {
+    if (this.busy) return false
+    const existing = this.scene.getItems().map(itemBounds)
+    this.insertItems(items.map((i) => (canBeSketchy(i) ? { ...i, ...this.sketchyFlag() } : i)))
+    let added = this.selectedItems()
+    let b = unionRects(added.map(itemBounds))
+    if (!b) return false
+    const taken = unionRects(existing)
+    if (taken && existing.some((r) => rectsIntersect(r, b!))) {
+      const m = translation(taken.maxX + 80 - b.minX, (taken.minY + taken.maxY) / 2 - (b.minY + b.maxY) / 2)
+      const moved = added.map((i) => transformItem(i, m))
+      this.scene.updateItems(this.withConnectors(moved), { joinPrevious: true })
+      added = this.selectedItems()
+      b = unionRects(added.map(itemBounds))!
+    }
+    const view = visibleWorldRect(this.camera, this.width, this.height)
+    const margin = DIAGRAM_PADDING / this.camera.zoom
+    if (b.minX < view.minX + margin || b.maxX > view.maxX - margin || b.minY < view.minY + margin || b.maxY > view.maxY - margin) {
+      this.setCamera(fitRect(b, this.width, this.height, DIAGRAM_PADDING))
+    }
+    return true
+  }
+
   // ---- pictures ----------------------------------------------------------------------
 
   /** Make the selected pictures see-through (1 = solid). Pass the same `coalesceKey` while a slider drags. */
@@ -991,7 +1020,10 @@ export class Engine {
     if (this.busy) return
     const changed: SceneItem[] = []
     for (const item of this.selectedItems()) {
-      if (item.type === 'connector' && item.routing !== route) changed.push({ ...item, routing: route })
+      if (item.type === 'connector' && (item.routing !== route || item.laidOut)) {
+        const { laidOut: _dropped, ...rest } = item // picking a line shape means its automatic route
+        changed.push({ ...rest, routing: route })
+      }
       else if (item.type === 'shape' && (item.shape === 'line' || item.shape === 'arrow') && shapeRoute(item) !== route) {
         const { route: _old, ...rest } = this.withEndNormals(item)
         changed.push(route === 'straight' ? rest : { ...rest, route })
@@ -2763,7 +2795,7 @@ export class Engine {
       })
     } else {
       const conn = ed.item
-      const [screenX, screenY] = worldToScreen(this.camera, ...polylineMidpoint(conn.points))
+      const [screenX, screenY] = worldToScreen(this.camera, ...connectorLabelPoint(conn))
       this.hooks.onTextEdit({
         id: conn.id,
         text: conn.label,

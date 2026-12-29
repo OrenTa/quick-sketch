@@ -869,3 +869,48 @@ textarea {
   width: 80px;
   margin: 0 4px;
 }
+
+/* ---- diagram from Mermaid code ---- */
+.mermaid-dialog {
+  width: min(620px, 100%);
+}
+.mermaid-dialog textarea {
+  margin: 8px 20px 0;
+  height: 300px;
+  padding: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  border-radius: 8px;
+  font: 13px/1.5 ui-monospace, Menlo, monospace;
+  color: var(--fg);
+  resize: vertical;
+}
+.mermaid-dialog footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 20px 16px;
+  font-size: 13px;
+}
+.mermaid-tip {
+  color: rgba(0, 0, 0, 0.6);
+}
+.mermaid-error {
+  color: #c92a2a;
+}
+.mermaid-add {
+  flex: none;
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--active-fg);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mermaid-add:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

@@ -4,7 +4,7 @@ Local, offline sketching app: infinite canvas for quick sketches with a mouse or
 Runs in the browser (Vite + React + TypeScript, Canvas 2D) and as a macOS desktop app (Tauri v2).
 Product spec: `SPEC.md`. User-facing docs and controls: `README.md`.
 
-_Last updated: 2026-12-21. Git tag `working-2026-11-05` marks the earlier fully working state._
+_Last updated: 2026-12-24. Git tag `working-2026-11-05` marks the earlier fully working state._
 
 ## Working features (all verified in a real browser)
 - **Drawing:** pen (perfect-freehand, pressure simulated from speed), line, arrow, rectangle, ellipse
@@ -46,6 +46,16 @@ _Last updated: 2026-12-21. Git tag `working-2026-11-05` marks the earlier fully 
 - **Flowcharts:** Box tool (F) — Step / Decision / Start-End boxes with wrapped text; hover dots to
   connect, drag to empty space or click a dot to add the next box; arrows stay attached (right-angle or
   straight), labels, re-attach by dragging an end.
+- **Mermaid (⌘V or flowchart menu → "From Mermaid code…"):** `engine/mermaid/` turns code into ordinary items, no library.
+  `index.ts` `detectMermaid` (fences, front matter; null = plain text) → `parseFlow` / `parseState` (→ `graph.ts` `Graph`) or
+  `parseSequence` → `build.ts` + `layout.ts` / `buildSequence.ts`; pure, with injected `Tools` (text measuring, CSS colors).
+  `layout.ts` = layered layout: ranks (label ranks in between), ordering with groups kept together, x by constraints + `straighten`,
+  a run height per arrow; back arrows use the right side of boxes. Computed top-down, turned to LR/RL/BT at the end.
+  Connectors got `dashed` and `laidOut: { labelAt }` (route from the layout, kept while both ends move together, dropped by
+  `rerouteConnector` otherwise or by `setLineRoute`). Subgraphs = hollow gray rect + bold title (not a real group; an arrow to a
+  subgraph has a free end on its border). `Engine.insertDiagram` places it (right of the content if the middle is taken), one undo step.
+  Errors are `MermaidError` (user-readable, with line number) → `ui/MermaidDialog.tsx` opens with the code. A subgraph's own
+  `direction` is ignored. Not supported: class, ER, gantt, pie, mindmap, … (clear message).
 - **Toolbar groups (`ui/ToolGroup.tsx`):** Draw (pen/shape pen/highlighter/laser) shares one button (shows the current/last tool,
   click opens the list); line/arrow/rect/ellipse are separate buttons, one click away; color and line width are one popover button each.
   `ui/FastTooltips.tsx` replaces native `title` tooltips (moves title → `data-tip`, shows after 250 ms, instantly when moving along).
@@ -139,7 +149,7 @@ _Last updated: 2026-12-21. Git tag `working-2026-11-05` marks the earlier fully 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (269: clone, image crop, paratroopers, text lists, attach, rough, marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
+npm test               # vitest unit tests (306: mermaid, clone, image crop, paratroopers, text lists, attach, rough, marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}

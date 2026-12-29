@@ -479,3 +479,10 @@ export const UncropIcon = () => (
     <path d="M3 3v5h5" />
   </Icon>
 )
+
+export const CodeIcon = () => (
+  <Icon>
+    <path d="m8 7-5 5 5 5" />
+    <path d="m16 7 5 5-5 5" />
+  </Icon>
+)

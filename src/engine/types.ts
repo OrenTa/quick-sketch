@@ -161,6 +161,14 @@ export interface ConnectorItem extends ItemBase {
   labelWidth: number
   labelHeight: number
   size: number
+  /** Dashed line. Absent = solid. */
+  dashed?: boolean
+  /**
+   * `points` were worked out by a diagram layout (they go around other boxes), with the label at
+   * this fraction (0..1) of the way. Kept while both ends move together; once the ends move apart
+   * the arrow goes back to the automatic route and this is dropped (see rerouteConnector).
+   */
+  laidOut?: { labelAt: number }
   /** Absent = nothing at the start, a filled triangle at the end. */
   startHead?: LineHead
   endHead?: LineHead

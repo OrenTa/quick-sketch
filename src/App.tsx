@@ -4,6 +4,7 @@ import { copyCanvasToClipboard, type CopyResult } from './engine/clipboard'
 import { downloadImage, renderToCanvas, type ImageFormat } from './engine/export'
 import { allImagesReady, ensureImagesLoaded, imageRegistry, prepareImage } from './engine/images'
 import { isTypingTarget } from './engine/keys'
+import { MermaidError, detectMermaid, mermaidToItems, type MermaidSource } from './engine/mermaid'
 import { saveAsset } from './storage/db'
 import {
   FILE_EXT,
@@ -31,6 +32,7 @@ import { TOOL_KEYS, ToolBar, keepCanvasFocus } from './ui/ToolBar'
 import { BallBar } from './ui/BallBar'
 import { StickyBar } from './ui/StickyBar'
 import { MarbleBar } from './ui/MarbleBar'
+import { MermaidDialog } from './ui/MermaidDialog'
 import { FastTooltips } from './ui/FastTooltips'
 
 export function App() {
@@ -43,6 +45,8 @@ export function App() {
   const [textEdit, setTextEdit] = useState<TextEditState | null>(null)
   const [capturing, setCapturing] = useState(false)
   const [dragging, setDragging] = useState(false)
+  /** The "From Mermaid code" window: its starting code, and what was wrong with it (after a failed paste). */
+  const [mermaid, setMermaid] = useState<{ code: string; error: string } | null>(null)
   const selectionCount = useAppStore((s) => s.selectionCount)
   const tool = useAppStore((s) => s.tool)
   const canUndo = useAppStore((s) => s.canUndo)
@@ -115,10 +119,10 @@ export function App() {
     if (!pencilSoundOn) pencil.stop()
   }, [pencil, bounce, boom, notes, pencilSoundOn])
 
-  // Keyboard shortcuts on the canvas are off while the gallery is open.
+  // Keyboard shortcuts on the canvas are off while a window (gallery, Mermaid code) is open.
   useEffect(() => {
-    if (engine) engine.inputSuspended = galleryOpen
-  }, [engine, galleryOpen])
+    if (engine) engine.inputSuspended = galleryOpen || mermaid !== null
+  }, [engine, galleryOpen, mermaid])
 
   useEffect(() => engine?.setTool(tool), [engine, tool])
 
@@ -234,7 +238,23 @@ export function App() {
     [engine],
   )
 
-  // ⌘V pastes images; dropping image files onto the window adds them where they land.
+  /** Turn Mermaid code into boxes and arrows on the canvas. Returns what went wrong, or null. */
+  const addMermaid = useCallback(
+    (source: MermaidSource): string | null => {
+      try {
+        if (!engine?.insertDiagram(mermaidToItems(source))) return 'Finish what you are drawing first'
+        setToast('Diagram added — every box and arrow can be edited')
+        return null
+      } catch (err) {
+        if (err instanceof MermaidError) return err.message
+        console.error('Could not convert Mermaid code', err)
+        return 'Could not turn this code into a diagram'
+      }
+    },
+    [engine],
+  )
+
+  // ⌘V pastes images and Mermaid code; dropping image files onto the window adds them where they land.
   useEffect(() => {
     const isTextField = (t: EventTarget | null) =>
       t instanceof HTMLElement &&
@@ -243,11 +263,19 @@ export function App() {
     const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false
 
     const onPaste = (e: ClipboardEvent) => {
-      if (isTextField(e.target) || useSketchStore.getState().galleryOpen) return
+      if (isTextField(e.target) || useSketchStore.getState().galleryOpen || mermaid) return
       e.preventDefault()
       const files = imagesIn(e.clipboardData?.files)
       if (files.length === 0) {
-        setToast('Nothing to paste — copy an image first')
+        const text = e.clipboardData?.getData('text/plain') ?? ''
+        const source = detectMermaid(text)
+        if (!source) {
+          setToast('Nothing to paste — copy an image or Mermaid code first')
+          return
+        }
+        // Something wrong in the code: show it, so it can be fixed right there.
+        const error = addMermaid(source)
+        if (error) setMermaid({ code: text, error })
         return
       }
       void importImages(files)
@@ -294,7 +322,7 @@ export function App() {
       window.removeEventListener('dragover', onDragOver)
       window.removeEventListener('drop', onDrop)
     }
-  }, [importImages, openSketchFile])
+  }, [importImages, openSketchFile, addMermaid, mermaid])
 
   /** ⇧C / toolbar: drag a rectangle; exactly that area is copied (white background). */
   const clearScreen = useCallback(() => {
@@ -323,7 +351,7 @@ export function App() {
   // Tool, color, size and save shortcuts. Canvas shortcuts (undo, zoom, pan) live in the Engine.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e)) return
+      if (isTypingTarget(e) || mermaid) return
       const mod = e.metaKey || e.ctrlKey
       const s = useAppStore.getState()
 
@@ -389,7 +417,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [exportImage, engine, copyImage, copyArea, pickSketchFile, saveSketchFile, clearScreen])
+  }, [exportImage, engine, copyImage, copyArea, pickSketchFile, saveSketchFile, clearScreen, mermaid])
 
   return (
     <>
@@ -417,6 +445,7 @@ export function App() {
         capturing={capturing}
         onDrop={() => engine?.dropItems()}
         onClear={clearScreen}
+        onMermaid={() => setMermaid({ code: '', error: '' })}
         onInsertStamp={(items) => engine?.insertItems(items)}
         onAddCurve={(family, params, rainbow, label) => {
           engine?.addCurve(family, params, rainbow)
@@ -483,6 +512,20 @@ export function App() {
       </div>
       <SketchBar manager={manager} />
       {galleryOpen && manager && <Gallery manager={manager} onOpenFile={pickSketchFile} />}
+      {mermaid && (
+        <MermaidDialog
+          initialCode={mermaid.code}
+          initialError={mermaid.error}
+          onClose={() => setMermaid(null)}
+          onAdd={(code) => {
+            const source = detectMermaid(code)
+            if (!source) return 'Start with "flowchart TD", "stateDiagram-v2" or "sequenceDiagram"'
+            const error = addMermaid(source)
+            if (!error) setMermaid(null)
+            return error
+          }}
+        />
+      )}
       <input
         ref={fileInputRef}
         type="file"

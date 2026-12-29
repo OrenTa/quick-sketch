@@ -5,7 +5,7 @@ import {
   lockToAxis,
   nearestSide,
   nodeHeightForLines,
-  polylineMidpoint,
+  pointAlong,
   rerouteConnector,
   routeElbow,
   sidePoint,
@@ -61,6 +61,10 @@ describe('elbow routing', () => {
       expect(pts[pts.length - 1]).toEqual(b)
     })
   }
+  it('goes around when both ends are on the same side', () => {
+    expect(routeElbow([100, 30], 'right', [300, 200], 'right')).toEqual([[100, 30], [320, 30], [320, 200], [300, 200]])
+    expect(routeElbow([50, 0], 'top', [400, -90], 'top')).toEqual([[50, 0], [50, -110], [400, -110], [400, -90]])
+  })
   it('leaves a box straight out of its side', () => {
     const pts = routeElbow([100, 30], 'right', [300, 200], 'left')
     expect(pts[1][1]).toBe(30) // first move is horizontal…
@@ -115,8 +119,8 @@ describe('connectors', () => {
     expect(moved.to).toEqual({ x: 410, y: 420 })
   })
   it('label sits halfway along the route', () => {
-    expect(polylineMidpoint([[0, 0], [100, 0], [100, 100]])).toEqual([100, 0])
-    expect(polylineMidpoint([[0, 0], [0, 50]])).toEqual([0, 25])
+    expect(pointAlong([[0, 0], [100, 0], [100, 100]], 0.5)).toEqual([100, 0])
+    expect(pointAlong([[0, 0], [0, 50]], 0.5)).toEqual([0, 25])
   })
 })
 

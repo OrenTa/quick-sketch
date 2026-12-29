@@ -62,9 +62,11 @@ interface Props {
   onClear(): void
   /** Add a saved stamp to the view. */
   onInsertStamp(items: SceneItem[]): void
+  /** Open the "From Mermaid code" window. */
+  onMermaid(): void
 }
 
-export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onOpenFile, capturing, onAddCurve, onDrop, onClear, onInsertStamp }: Props) {
+export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onOpenFile, capturing, onAddCurve, onDrop, onClear, onInsertStamp, onMermaid }: Props) {
   const tool = useAppStore((s) => s.tool)
   const highlighting = tool === 'highlighter'
   const color = useAppStore((s) => (s.tool === 'highlighter' ? s.highlightColor : s.color))
@@ -85,7 +87,7 @@ export function ToolBar({ onExport, onStyle, onCopy, onCopyArea, onSaveFile, onO
           </button>
         )
       })}
-      <FlowMenu />
+      <FlowMenu onMermaid={onMermaid} />
       <button className={tool === 'sticky' ? 'active' : ''} title="Sticky note — click to add one and type (N)" onClick={() => setTool('sticky')}>
         <StickyIcon />
       </button>

@@ -1,6 +1,6 @@
 import { fillContains } from './fill'
 import { curveGeometry, curveLineWidth } from './curves'
-import { flowLineWidth, polylineMidpoint } from './flow'
+import { flowLineWidth, connectorLabelPoint } from './flow'
 import { lineWithHeads, shapeHeadLength, shapeHeads } from './heads'
 import { shapeLinePoints } from './lineRoute'
 import type { ConnectorItem, CurveItem, Rect, SceneItem, ShapeItem } from './types'
@@ -161,7 +161,7 @@ export function arrowHeadSize(lineWidth: number): number {
 
 export function connectorLabelRect(conn: ConnectorItem): Rect | null {
   if (!conn.label) return null
-  const [mx, my] = polylineMidpoint(conn.points)
+  const [mx, my] = connectorLabelPoint(conn)
   const w = conn.labelWidth / 2 + 6
   const h = conn.labelHeight / 2 + 3
   return { minX: mx - w, minY: my - h, maxX: mx + w, maxY: my + h }

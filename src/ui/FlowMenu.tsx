@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { NodeShape } from '../engine/types'
 import { useAppStore } from '../store'
-import { DecisionIcon, FlowIcon, ProcessIcon, TerminalIcon } from './icons'
+import { CodeIcon, DecisionIcon, FlowIcon, ProcessIcon, TerminalIcon } from './icons'
 
 export const NODE_SHAPES: { shape: NodeShape; label: string; hint: string; icon: () => React.JSX.Element }[] = [
   { shape: 'process', label: 'Step', hint: 'A step or process', icon: ProcessIcon },
@@ -10,7 +10,7 @@ export const NODE_SHAPES: { shape: NodeShape; label: string; hint: string; icon:
 ]
 
 /** Toolbar button for the Box tool (F) with a popover to pick the box shape. */
-export function FlowMenu() {
+export function FlowMenu({ onMermaid }: { onMermaid(): void }) {
   const [open, setOpen] = useState(false)
   const tool = useAppStore((s) => s.tool)
   const shape = useAppStore((s) => s.nodeShape)
@@ -54,6 +54,19 @@ export function FlowMenu() {
               </span>
             </button>
           ))}
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false)
+              onMermaid()
+            }}
+          >
+            <CodeIcon />
+            <span className="flow-menu-text">
+              <span>From Mermaid code…</span>
+              <small>Or paste it on the canvas (⌘V)</small>
+            </span>
+          </button>
           <div className="flow-menu-tip">
             Click the canvas to add a box. Hover a box and drag from a blue dot to connect — or just click a dot to
             add the next step. Arrows drag out in a straight line (hold ⌥ to drag freely).

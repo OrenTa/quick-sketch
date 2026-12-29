@@ -115,15 +115,22 @@ export function lineWithHeads(points: readonly Pt[], start: LineHead, end: LineH
   return out
 }
 
-/** Draw line parts with the current ctx line width / cap settings. */
-export function strokeLineParts(ctx: CanvasRenderingContext2D, parts: LineParts, color: string): void {
+/** Dash pattern of dashed lines, for a line width. */
+export function dashPattern(lineWidth: number): number[] {
+  return [4 + lineWidth * 2, 4 + lineWidth * 2]
+}
+
+/** Draw line parts with the current ctx line width / cap settings. Only the line itself is dashed, never its heads. */
+export function strokeLineParts(ctx: CanvasRenderingContext2D, parts: LineParts, color: string, dashed = false): void {
   ctx.strokeStyle = color
   ctx.fillStyle = color
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   ctx.beginPath()
   parts.line.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+  if (dashed) ctx.setLineDash(dashPattern(ctx.lineWidth))
   ctx.stroke()
+  if (dashed) ctx.setLineDash([])
   for (const poly of parts.open) {
     ctx.beginPath()
     poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
