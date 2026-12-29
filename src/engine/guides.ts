@@ -49,6 +49,44 @@ export function snapMove(moving: Rect, others: readonly Rect[], threshold: numbe
   return { dx, dy, guides: guideLines(m, others, bx !== null, by !== null) }
 }
 
+// ---- page grid -----------------------------------------------------------------
+
+/** The page's dots as a magnet: dots every `step`, pulling from up to `reach` away (world units). */
+export interface GridPull {
+  step: number
+  reach: number
+}
+
+/** The nearest grid line to `v`, or null when it's out of reach. */
+function onGrid(v: number, grid: GridPull): number | null {
+  const g = Math.round(v / grid.step) * grid.step
+  return Math.abs(g - v) <= grid.reach ? g : null
+}
+
+export interface CornerSnap {
+  point: [number, number]
+  /** Lined up with another item (not just the grid) on at least one axis. */
+  aligned: boolean
+  guides: GuideLine[]
+}
+
+/**
+ * Where the first corner of a new rectangle goes: in line with another rect's edge / center when
+ * one is within `threshold`, otherwise onto the page grid. x and y snap independently.
+ */
+export function snapCorner(x: number, y: number, others: readonly Rect[], threshold: number, grid: GridPull): CornerSnap {
+  const bx = bestShift([x], others.flatMap(xs), threshold)
+  const by = bestShift([y], others.flatMap(ys), threshold)
+  const px = bx !== null ? x + bx : (onGrid(x, grid) ?? x)
+  const py = by !== null ? y + by : (onGrid(y, grid) ?? y)
+  const eps = Math.max(EPS, threshold * 1e-6)
+  return {
+    point: [px, py],
+    aligned: bx !== null || by !== null,
+    guides: guideLines({ minX: px, maxX: px, minY: py, maxY: py }, others, bx !== null, by !== null, eps),
+  }
+}
+
 // ---- drawing / resizing --------------------------------------------------------
 
 /**
@@ -116,6 +154,16 @@ function snapAxis(
   return best
 }
 
+/** The t that puts the dragged edge of this axis on the nearest grid line (never an empty size). */
+function gridAxis(m: AxisMotion, t: number, grid: GridPull, tMin: number): { t: number; dist: number } | null {
+  const [v, k] = Math.abs(m.hi[1]) >= Math.abs(m.lo[1]) ? m.hi : m.lo
+  if (Math.abs(k) < EPS) return null
+  const g = onGrid(v + k * t, grid)
+  if (g === null) return null
+  const tc = (g - v) / k
+  return tc > tMin + EPS ? { t: tc, dist: Math.abs(tc - t) * Math.abs(k) } : null
+}
+
 /** Guide lines for every edge/center of `m` that sits exactly on one of `others`, on the axes asked for. */
 function guideLines(m: Rect, others: readonly Rect[], onX: boolean, onY: boolean, eps = EPS): GuideLine[] {
   const lines = new Map<string, GuideLine>()
@@ -156,6 +204,7 @@ function sizeMarks(m: Rect, others: readonly Rect[], axis: 'x' | 'y', eps: numbe
  * of the growing rect lines up with another rect's edge/center, or its width/height matches
  * another rect's, whichever is nearest (within `threshold` world units). Axes snap on their own,
  * unless `uniform` (tx = ty, kept in proportion): then the single closest snap of either axis wins.
+ * With `grid`, whatever doesn't line up with another rect goes onto the page grid instead.
  */
 export function snapResize(
   motion: { x: AxisMotion; y: AxisMotion },
@@ -163,7 +212,7 @@ export function snapResize(
   ty: number,
   others: readonly Rect[],
   threshold: number,
-  opts: { uniform?: boolean; tMin?: number } = {},
+  opts: { uniform?: boolean; tMin?: number; grid?: GridPull } = {},
 ): SizeSnap {
   const tMin = opts.tMin ?? 0
   const lineX = others.flatMap(xs)
@@ -172,16 +221,21 @@ export function snapResize(
   const heights = others.map((o) => o.maxY - o.minY)
   let sx = snapAxis(motion.x, tx, lineX, widths, threshold, tMin)
   let sy = snapAxis(motion.y, ty, lineY, heights, threshold, tMin)
+  // Guides and size marks are for matches with other items only, not for the grid.
+  const useGrid = opts.grid && (opts.uniform ? !sx && !sy : true)
+  const gx = useGrid && !sx ? gridAxis(motion.x, tx, opts.grid!, tMin) : null
+  const gy = useGrid && !sy ? gridAxis(motion.y, ty, opts.grid!, tMin) : null
   if (opts.uniform) {
     if (sx && sy) {
       if (sx.dist <= sy.dist) sy = null
       else sx = null
     }
-    const t = sx?.t ?? sy?.t ?? tx
+    const g = gx && gy ? (gx.dist <= gy.dist ? gx : gy) : (gx ?? gy)
+    const t = sx?.t ?? sy?.t ?? g?.t ?? tx
     tx = ty = t
   } else {
-    if (sx) tx = sx.t
-    if (sy) ty = sy.t
+    tx = sx?.t ?? gx?.t ?? tx
+    ty = sy?.t ?? gy?.t ?? ty
   }
   const m: Rect = { minX: lo(motion.x, tx), maxX: hi(motion.x, tx), minY: lo(motion.y, ty), maxY: hi(motion.y, ty) }
   const eps = Math.max(EPS, threshold * 1e-6)

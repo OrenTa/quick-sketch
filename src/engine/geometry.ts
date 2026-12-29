@@ -93,6 +93,13 @@ export function itemBounds(item: SceneItem): Rect {
   return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad }
 }
 
+/** Bounds without the line width around boxes and shapes: where their outline runs. */
+export function outlineBounds(item: SceneItem): Rect {
+  const b = itemBounds(item)
+  const pad = item.type === 'shape' ? item.size : item.type === 'node' ? flowLineWidth(item.size) : 0
+  return { minX: b.minX + pad, minY: b.minY + pad, maxX: b.maxX - pad, maxY: b.maxY - pad }
+}
+
 export function rectsIntersect(a: Rect, b: Rect): boolean {
   return a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY
 }

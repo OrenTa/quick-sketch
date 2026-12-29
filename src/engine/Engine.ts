@@ -26,6 +26,7 @@ import {
 import {
   constrainShapeEnd,
   itemBounds,
+  outlineBounds,
   itemHitTest,
   itemSelectHit,
   pointInRect,
@@ -43,7 +44,8 @@ import { polygonSamples, recognizeShape } from './recognize'
 import { snapPoint, surfaceNormal, type SnapResult } from './snap'
 import { highlightWidth } from './strokePath'
 import { attachedTo, detach, followAttachments, isLine, makeAttach, samePoint } from './attach'
-import { axisFromAnchor, snapMove, snapResize, type AxisMotion, type GuideLine, type SizeMark } from './guides'
+import { gridStep } from './grid'
+import { axisFromAnchor, snapCorner, snapMove, snapResize, type AxisMotion, type CornerSnap, type GridPull, type GuideLine, type SizeMark } from './guides'
 import { HANDLE_SIZE, Renderer } from './renderer'
 import { BallToy } from './toys/balls'
 import { CannonGame } from './toys/cannonGame'
@@ -177,7 +179,8 @@ interface GestureEvent extends UIEvent {
 
 type Draft =
   | { pointerId: number; startTime: number; item: StrokeItem }
-  | { pointerId: number; startTime: number; item: ShapeItem }
+  /** `press`: where a rect / ellipse was pressed, until the pointer really moves (a click draws nothing). */
+  | { pointerId: number; startTime: number; item: ShapeItem; press?: [number, number] }
 
 const FIT_PADDING = 48
 const ERASER_RADIUS_PX = 10
@@ -187,6 +190,8 @@ const MIN_SHAPE_PX = 3
 const MIN_RECOGNIZE_PX = 24
 /** How close (screen px) a moving item must get to an alignment before it jumps onto it. */
 const GUIDE_SNAP_PX = 6
+/** Rectangle corners go onto page grid dots within this many screen px (at 100% and below: always). */
+const GRID_SNAP_PX = 12
 
 /** Click tolerance for selecting thin lines, in CSS px. */
 const SELECT_SLOP_PX = 6
@@ -288,6 +293,8 @@ export class Engine {
   private glue: { guides: GuideLine[]; sizes: SizeMark[] } | null = null
   /** The snap a line end would land on right now (shown as a ring). */
   private snapHint: SnapResult | null = null
+  /** Where the first corner of a new rectangle / ellipse would go (shown while hovering). */
+  private cornerHint: CornerSnap | null = null
   // Toys (not part of the document): bouncy balls, gravity, the cannon game.
   private balls: BallToy
   private drop: DropAnimation
@@ -461,6 +468,8 @@ export class Engine {
   setTool(tool: Tool): void {
     if (tool !== 'marble' && this.tool === 'marble') this.marbles.toolLeft()
     this.tool = tool
+    this.snapHint = null
+    this.cornerHint = null
     if (tool !== 'select') this.setSelection([])
     this.cannonGame.toolChanged(tool === 'cannon', !this.busy)
     this.paddleGame.toolChanged(tool === 'paddle')
@@ -1438,14 +1447,18 @@ export class Engine {
       // Lines and arrows start exactly on a nearby box, line end or edge (⌥ = free).
       const lineTool = this.tool === 'line' || this.tool === 'arrow'
       const snap = lineTool ? this.snapAt(wx, wy, e.altKey) : null
-      const [x1, y1] = snap?.point ?? [wx, wy]
+      // Rectangles and ellipses start in line with other items or on the page grid (⌥ = free).
+      this.glueTargets = lineTool ? [] : this.alignTargets(undefined, true)
+      const corner = lineTool || e.altKey ? null : this.cornerAt(wx, wy)
+      const [x1, y1] = snap?.point ?? corner?.point ?? [wx, wy]
       this.snapHint = null
-      this.glueTargets = lineTool ? [] : this.alignTargets()
+      this.cornerHint = null
       this.glue = null
       this.draft = {
         pointerId: e.pointerId,
         startTime: e.timeStamp,
         item: { id, type: 'shape', shape: this.tool, color, size, x1, y1, x2: x1, y2: y1, ...this.sketchyFlag() },
+        ...(lineTool ? {} : { press: [wx, wy] as [number, number] }),
       }
       // A line/arrow that starts on a box, shape, icon… stays stuck to it.
       const startAttach = snap ? makeAttach(this.itemById(snap.itemId), snap.point) : null
@@ -1558,6 +1571,13 @@ export class Engine {
         this.requestRender()
       }
     }
+    // Rectangle / ellipse tool: preview where the first corner would go.
+    if ((this.tool === 'rect' || this.tool === 'ellipse') && !this.busy && !this.panning && !this.spaceDown) {
+      this.glueTargets = this.alignTargets(undefined, true)
+      const corner = e.altKey ? null : this.cornerAt(...screenToWorld(this.camera, ...this.hover))
+      this.cornerHint = corner
+      this.requestRender()
+    }
     // Show connection dots on the box under / near the pointer.
     if ((this.tool === 'select' || this.tool === 'node') && !this.busy && !this.panning && !this.spaceDown) {
       const [wx, wy] = screenToWorld(this.camera, ...this.hover)
@@ -1588,10 +1608,16 @@ export class Engine {
       if (item.type === 'shape') {
         const [wx, wy] = screenToWorld(this.camera, ...this.local(e))
         const lineTool = item.shape === 'line' || item.shape === 'arrow'
+        if ('press' in this.draft && this.draft.press) {
+          // The first corner may have jumped to the grid: wait for a real drag before stretching from it.
+          const [px, py] = this.draft.press
+          if (Math.hypot(wx - px, wy - py) * this.camera.zoom < MIN_SHAPE_PX) return
+          this.draft.press = undefined
+        }
         const snap = lineTool && !e.shiftKey ? this.snapAt(wx, wy, e.altKey, new Set([item.id])) : null
         this.snapHint = snap
         const end = snap?.point ?? (e.shiftKey ? constrainShapeEnd(item.shape, item.x1, item.y1, wx, wy) : [wx, wy])
-        ;[item.x2, item.y2] = lineTool ? end : this.glueCorner(item.x1, item.y1, end[0], end[1], item.size, e.shiftKey, e.altKey)
+        ;[item.x2, item.y2] = lineTool ? end : this.glueCorner(item.x1, item.y1, end[0], end[1], 0, e.shiftKey, e.altKey, this.gridPull())
       } else {
         // Coalesced events recover the full-rate samples the browser batched into this frame.
         for (const ev of this.samples(e)) {
@@ -1616,6 +1642,7 @@ export class Engine {
   private onPointerLeave = () => {
     this.hover = null
     this.snapHint = null
+    this.cornerHint = null
     this.hoverNodeId = null
     this.requestRender()
   }
@@ -1878,8 +1905,11 @@ export class Engine {
     this.requestRender()
   }
 
-  /** Bounds of the items on screen (plus half a screen of margin) that moving/drawn things can line up with. */
-  private alignTargets(exclude: ReadonlySet<string> = new Set()): Rect[] {
+  /**
+   * Bounds of the items on screen (plus half a screen of margin) that moving/drawn things can line up with.
+   * `outlines`: boxes and shapes count without their line width, so corners meet exactly on the lines.
+   */
+  private alignTargets(exclude: ReadonlySet<string> = new Set(), outlines = false): Rect[] {
     const v = visibleWorldRect(this.camera, this.width, this.height)
     const near: Rect = {
       minX: v.minX - (v.maxX - v.minX) / 2,
@@ -1890,25 +1920,36 @@ export class Engine {
     return this.scene
       .getItems()
       .filter((i) => !exclude.has(i.id) && i.type !== 'connector')
-      .map(itemBounds)
+      .map(outlines ? outlineBounds : itemBounds)
       .filter((b) => rectsIntersect(b, near))
+  }
+
+  /** The page grid as a magnet for rectangle corners. */
+  private gridPull(): GridPull {
+    return { step: gridStep(this.camera.zoom), reach: GRID_SNAP_PX / this.camera.zoom }
+  }
+
+  /** Where a new rectangle's first corner goes for a press at (wx, wy). Uses `glueTargets`. */
+  private cornerAt(wx: number, wy: number): CornerSnap {
+    return snapCorner(wx, wy, this.glueTargets, GUIDE_SNAP_PX / this.camera.zoom, this.gridPull())
   }
 
   /**
    * Alignment glue while drawing a rect / ellipse / box / icon from corner (ax, ay) to (cx, cy):
    * returns the corner moved so the new thing's edges, center or size match something nearby
-   * (`pad` = how far its bounds reach past the corners). Sets the guides to show. ⌥ = free.
+   * (`pad` = how far its bounds reach past the corners), or else sits on the `grid` if given.
+   * Sets the guides to show. ⌥ = free.
    */
-  private glueCorner(ax: number, ay: number, cx: number, cy: number, pad: number, uniform: boolean, free: boolean): [number, number] {
+  private glueCorner(ax: number, ay: number, cx: number, cy: number, pad: number, uniform: boolean, free: boolean, grid?: GridPull): [number, number] {
     this.glue = null
-    if (free || !this.glueTargets.length) return [cx, cy]
+    if (free || (!this.glueTargets.length && !grid)) return [cx, cy]
     const dirX = Math.sign(cx - ax) || 1
     const dirY = Math.sign(cy - ay) || 1
     let tx = Math.abs(cx - ax)
     let ty = Math.abs(cy - ay)
     if (uniform) tx = ty = Math.max(tx, ty)
     const motion = { x: axisFromAnchor(ax, dirX, pad), y: axisFromAnchor(ay, dirY, pad) }
-    const snap = snapResize(motion, tx, ty, this.glueTargets, GUIDE_SNAP_PX / this.camera.zoom, { uniform })
+    const snap = snapResize(motion, tx, ty, this.glueTargets, GUIDE_SNAP_PX / this.camera.zoom, { uniform, grid })
     if (snap.guides.length || snap.sizes.length) this.glue = snap
     return [ax + dirX * snap.tx, ay + dirY * snap.ty]
   }
@@ -2553,6 +2594,9 @@ export class Engine {
         g?.kind === 'resize')
         ? this.glue
         : null
+    // Before a rectangle / ellipse is started: a ring where its first corner goes, and what it lines up with.
+    const corner = !this.busy && !this.panning && !this.spaceDown ? this.cornerHint : null
+    const ring = corner?.point ?? this.snapHint?.point
     this.renderer.composite(this.camera, {
       draft: this.draft?.item ?? null,
       moving: transform ? { items: transform.items.filter((i) => i.type !== 'connector'), m: transform.m } : null,
@@ -2563,8 +2607,8 @@ export class Engine {
         ...(dragged ? [dragged] : []),
         ...(this.iconDrag ? [this.placingIcon()!] : []),
       ],
-      snap: this.snapHint ? worldToScreen(this.camera, ...this.snapHint.point) : null,
-      snapKey: this.snapHint?.kind === 'key',
+      snap: ring ? worldToScreen(this.camera, ...ring) : null,
+      snapKey: corner ? corner.aligned : this.snapHint?.kind === 'key',
       dropping: falling?.dropping ?? null,
       ghosts: [...(ghosts ?? []), ...this.paddleGame.ghostFrames(now)],
       connectionDots,
@@ -2572,7 +2616,7 @@ export class Engine {
       endpointHandles,
       selection: selRect ? { rect: selRect, handles: g?.kind !== 'marquee' && !this.onlyConnectorsSelected() } : null,
       marquee,
-      guides: g?.kind === 'move' ? this.guideSegments(g.guides) : glue ? this.guideSegments(glue.guides) : null,
+      guides: g?.kind === 'move' ? this.guideSegments(g.guides) : glue ? this.guideSegments(glue.guides) : corner ? this.guideSegments(corner.guides) : null,
       sizeMarks: glue ? this.sizeMarkSegments(glue.sizes) : null,
       eraser: showEraser && !this.capture ? { x: this.hover![0], y: this.hover![1], r: ERASER_RADIUS_PX } : null,
       capture: this.capture ? { rect: this.captureScreenRect() } : null,

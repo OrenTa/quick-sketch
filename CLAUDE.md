@@ -110,6 +110,10 @@ _Last updated: 2026-12-21. Git tag `working-2026-11-05` marks the earlier fully 
   `guides.ts` `snapResize` solves each axis exactly (edges are linear in the drag parameter: `AxisMotion`) for edge/center
   alignment or matching width/height (pink dimension "size marks"); ⇧/uniform = closest snap of either axis. Engine:
   `alignTargets`, `glueCorner`, `resizeMotion` (bounds at scale 1 and 2), `glue` state shown only while its gesture runs.
+- **Grid snapping (rect / ellipse tools):** both corners land on the dot grid (`grid.ts` `gridStep`, shared with the renderer) unless
+  an item alignment within 6 px wins (`guides.ts` `snapCorner` for the first corner, `snapResize` `opts.grid` for the final one). Reach
+  12 screen px = always at ≤100%. ⌥ = free. These tools align to outlines (`outlineBounds`, no line width) so borders sit on the same
+  line; `cornerHint` = hover ring + guides; `Draft.press` keeps a plain click from drawing. Not for Box tool, icons, moving or resizing.
 - **Clear screen (X / burst button):** removes every item in one undo step, then `toys/clearAnimation.ts` plays a random show
   (explode / rain / dissolve / vortex / wind / pop; poses in `toys/clearFx.ts`, drawn as renderer "ghosts"). Visual only; undo/new doc cancels it. Also clears the marble run (spouts + machines) and every ball/marble (not undoable — toys aren't saved).
 - **Fill color:** selection bar Fill swatches (`StyleChange.fill`, null removes) for boxes, rect/ellipse, icons, closed drawings.
@@ -135,7 +139,7 @@ _Last updated: 2026-12-21. Git tag `working-2026-11-05` marks the earlier fully 
 ## Commands
 ```sh
 npm run dev            # browser app on http://localhost:5173 (port is pinned — see gotchas)
-npm test               # vitest unit tests (262: clone, image crop, paratroopers, text lists, attach, rough, marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
+npm test               # vitest unit tests (269: clone, image crop, paratroopers, text lists, attach, rough, marble machines, line routes, highlight, music, laser, marbles, paddle, recognize, scene/undo, camera, geometry, transforms, align, curves, images, flow, physics, cannon, drop, fill, snap, heads, storage, sketch files)
 npm run build          # typecheck + production build
 npm run desktop        # desktop branch only: Tauri dev window
 npm run desktop:build  # desktop branch only: builds src-tauri/target/release/bundle/{macos,dmg}

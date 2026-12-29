@@ -1,3 +1,4 @@
+import { gridStep } from './grid'
 import { visibleWorldRect } from './camera'
 import { buildItemGeometry, drawCurveProgress, drawItem, type Geometry } from './draw'
 import { itemBounds, rectsIntersect } from './geometry'
@@ -13,8 +14,6 @@ import type { Affine } from './transform'
 import type { Camera, CurveItem, Rect, SceneItem } from './types'
 
 const GRID_DOT = '#d6d5d0'
-const GRID_STEP = 24 // world units
-const MIN_GRID_SCREEN_STEP = 12 // CSS px; coarsen the grid when zoomed out
 
 interface CachedItem {
   path: Geometry
@@ -367,9 +366,7 @@ export class Renderer {
   }
 
   private drawGrid(ctx: CanvasRenderingContext2D, cam: Camera): void {
-    let step = GRID_STEP
-    while (step * cam.zoom < MIN_GRID_SCREEN_STEP) step *= 2
-    const s = step * cam.zoom
+    const s = gridStep(cam.zoom) * cam.zoom
     const startX = ((cam.x % s) + s) % s
     const startY = ((cam.y % s) + s) % s
     const r = 1

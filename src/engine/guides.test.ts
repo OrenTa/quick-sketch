@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { axisFromAnchor, snapMove, snapResize } from './guides'
+import { axisFromAnchor, snapCorner, snapMove, snapResize } from './guides'
 
 const r = (minX: number, minY: number, maxX: number, maxY: number) => ({ minX, minY, maxX, maxY })
 
@@ -106,5 +106,46 @@ describe('snapResize (drawing / resizing glue)', () => {
     const m = { x: { lo: [-1, 1] as [number, number], hi: [-1, 201] as [number, number] }, y: { lo: [0, 0] as [number, number], hi: [0, 100] as [number, number] } }
     const s = snapResize(m, 1.1, 1.1, [r(3, 500, 3, 600)], 5, { tMin: 0.05 })
     expect(s.tx).toBe(1.1)
+  })
+})
+
+describe('page grid', () => {
+  const grid = { step: 24, reach: 12 }
+  const grow = { x: axisFromAnchor(24, 1, 0), y: axisFromAnchor(24, 1, 0) }
+
+  it('puts the first corner on the nearest dot', () => {
+    expect(snapCorner(29, 44, [], 6, grid)).toEqual({ point: [24, 48], aligned: false, guides: [] })
+  })
+
+  it('lines the first corner up with another rect before the grid, per axis', () => {
+    const s = snapCorner(103, 29, [r(100, 200, 150, 260)], 6, grid)
+    expect(s.point).toEqual([100, 24])
+    expect(s.aligned).toBe(true)
+    expect(s.guides).toEqual([{ axis: 'x', pos: 100, from: 24, to: 260 }])
+  })
+
+  it('leaves the corner alone when no dot is in reach (zoomed in)', () => {
+    expect(snapCorner(34, 25, [], 1, { step: 24, reach: 3 }).point).toEqual([34, 24])
+  })
+
+  it('puts the final corner on a dot, also when dragging left', () => {
+    const s = snapResize(grow, 50, 90, [], 6, { grid })
+    expect([s.tx, s.ty, s.guides, s.sizes]).toEqual([48, 96, [], []])
+    const left = { x: axisFromAnchor(100, -1, 0), y: axisFromAnchor(24, 1, 0) }
+    expect(snapResize(left, 55, 48, [], 6, { grid }).tx).toBe(52) // corner at 48
+  })
+
+  it('prefers another rect over the grid for the final corner', () => {
+    const s = snapResize(grow, 79, 50, [r(100, 300, 400, 700)], 6, { grid })
+    expect([s.tx, s.ty]).toEqual([76, 48])
+  })
+
+  it('keeps squares square on the grid', () => {
+    const s = snapResize(grow, 50, 50, [], 6, { uniform: true, grid })
+    expect([s.tx, s.ty]).toEqual([48, 48])
+  })
+
+  it('never collapses a small rect onto its first corner', () => {
+    expect(snapResize(grow, 5, 50, [], 6, { grid }).tx).toBe(5)
   })
 })
